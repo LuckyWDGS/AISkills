@@ -31,7 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="mode", required=True)
     asset = sub.add_parser("asset", help="Thumbnail render of one asset (EditorAppToolset.CaptureAssetImage)")
     asset.add_argument("asset_path")
-    viewport = sub.add_parser("viewport", help="Level viewport frame(s) (EditorAppToolset.CaptureViewport)")
+    viewport = sub.add_parser("viewport", help="SceneCaptureToolset on UE 5.9; EditorAppToolset on UE 5.8")
     viewport.add_argument("--pose", help="x,y,z,pitch,yaw,roll in cm/degrees; default: the current viewport camera")
     viewport.add_argument("--frames", type=int, default=1, help="Time-separated frames for motion review")
     viewport.add_argument("--interval", type=float, default=0.5, help="Seconds between frames")

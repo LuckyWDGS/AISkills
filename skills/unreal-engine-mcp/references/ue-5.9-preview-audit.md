@@ -1,90 +1,105 @@
-# UE 5.9 Preview: source findings and compatibility work
+# UE 5.9 Preview：实测能力与版本边界
 
-Checked 2026-11-11 (America/Los_Angeles). This is a **static installed-source
-comparison**, not a live MCP acceptance result. No editor was running during
-setup; no engine configuration or UE asset was changed.
+2026-11-11 在 **5.9.0 Preview / CL 60351404** 的独立工程完成 MCP 实测。
+比较安装为 5.8.4 / CL 58902052。本页对应该构建和插件配置，不是全部 UE 5.9
+发布功能，也不是 UE 5.8 编辑器回归结论。
 
-## Baseline and isolated development
+实时发现 **98 个 toolset、1,803 个工具**。这是注册数量；仅下表代表路径完成
+实测，不能称为 1,803 项测试通过。大量工具只是迁移模块、命名或实现，不能全算
+新增。原始 schema、调用结果及机器路径存于忽略的 `.codex/session/`。
 
-The `ue5.9-mcp` branch has an initial commit containing the user's current
-UE 5.8 skill state, including the existing uncommitted Blueprint-tool changes
-copied from the stable checkout. The stable checkout and installed junctions
-were left in place. Develop the five sibling UE skills in this worktree
-together; they share `unreal-engine-mcp/scripts/ue_mcp`.
+## 连接、发现与脚本方式
 
-Use `Build.version` as version evidence. The compared installations report:
+| 合同 | 本构建的实际行为与客户端支持 |
+|---|---|
+| 5.9 search mode | `list_toolsets`、`describe_toolsets`、`describe_tools`、`call_tool`；分别解析 `toolsets` / `tools` 字典及 `errors` |
+| 5.8 search mode | 保留 singular `describe_toolset` 路由 |
+| Native mode | 保留 qualified `tools/list` 及分页 |
+| 实例身份 | initialize 的 `com.epicgames.unrealengine/instance` 含 PID、版本/CL、engineDir 和绝对 projectFile；连接保护另核对当前监听进程 |
+| 协议 | 客户端默认 `2025-11-25`，本次可正常初始化和调用；协议支持不能代替工具 schema |
+| 官方 Python | `PythonScriptingTools` 提供 `read_me`、`execute_python`、`search_symbols`、`get_symbol`；支持 top-level await 与 `await call_tool(...)` |
 
-| Engine | Changelist | Branch |
+Plural discovery、单工具缓存与错误检查已进入共享客户端。搜索结果的说明性
+bullet 不计为 toolset；schema 缺失或含 discovery error 时不 dispatch。
+工具错误、写入超时不会自动重放。明确 slow-task **Not run / This call made no
+changes** 与未知完成状态的超时分别处理。
+
+官方 Python 已验证中文返回、async composition、符号查询、编译后函数调用，
+以及阻塞 `time.sleep` 被拒绝。先读 `read_me` 并查符号；输入是 CodeBlock。
+旧 `run-script` 保留 5.8 ProgrammaticToolset 环境，不可只换工具名。
+域工具的窄缺口先查 5.9 官方 Python，再考虑 Remote。
+
+公开 CLI 的 `python-readme`、`execute-python`、native `batch --dry-run` 与实际
+批次均已执行。批次完成中文变量提示写入/回读、编译和指定保存，最终资产 clean。
+dirty 查询先确认存在；查询错误不再当作“不存在/已保存”。写前失败会拒绝批次，
+写后失败保留步骤结果并报告 unknown，不重放写入。
+
+## 已验证的控制增强
+
+写入限于测试候选目录。未打开/聚焦编辑器或 timeline，未移动用户相机，未启动
+PIE。结构写入、编译、编辑器求值、图像检查和运行时行为分别验收。
+
+| 领域 | 实际验证 | 实用改进与边界 |
 |---|---|---|
-| 5.8.4 | 58902052 | `++UE5+Release-5.8` |
-| 5.9.0 Preview | 60351404 | `++UE5+Release-5.9` |
+| Blueprint | 原生创建、变量/函数中文元数据、参数/双向接线、注释、编译；DSL revision/edit、stale 拒绝、graph diff；CDO 输入 -3/0/2.5/42 得到 -1/2/4.5/44 | 可精确范围重写，元数据无需旧项目扩展；纯函数仍须验证 exec/return 语义；未测 BeginPlay/网络/PIE |
+| Blueprint 检查器 | 原生拓扑、注释成员、分类；重复快照一致、dirty 不变；lint 无 Remote | 报告可规范化字段，但不能把规范化 pin ID 写回原生工具 |
+| StateTree | 子状态增删/重排、任务/条件/全局任务、Blueprint 评估器、实例数据；公开 API 补参数绑定后 compile 成功 | 从读取扩展到可编辑结构；缺绑定时确实编译失败；未测状态生命周期/runtime |
+| PCG | 编图、连线、普通 PCGComponent executionSource、生成来源、活动等待、DataView 精确两点输出 | 这些调用无需 PCGVolume；DataView 可触发生成，属 write；空闲 Wait 明确拒绝；未测 GPU/World Partition/Loop |
+| 材质 / MI / Object | 图创建/连接/中文说明/编译；statistics、材质/函数 diff；MI scalar 0.8；嵌套 schema；EditCondition/uint8 非法写入拒绝 | 可量化和比较修改，避免盲写反射属性；fixture 指令数不是平台预算 |
+| Niagara | 模板复制；renderer/stack 参数、user float/中文描述；script description 保存重载；compile 0 errors/0 warnings | 新增 SetNiagaraScriptDescription；未验证最终效果运动/帧预算 |
+| Sequencer | 后台创建、30000/1001 rate、[0,120) range、Fade track/section、2 Linear keys、61 curve samples、frame 30=0.5、保存 | 后台资产/曲线编辑可用；spawnable 仍失败；未测摄像机切换/事件/Control Rig/PIE/MRQ |
+| UMG | Canvas+中文 TextBlock、静态树/委托分析、2 秒 opacity 动画、2 keys、编译保存 | 原生 widget 和 MovieScene 可组合控制；未验布局视觉/MVVM/输入/HUD runtime |
+| 场景 / 资产图像 | 显式 pose 的离屏 PNG、材质缩略图，均已解码实看；camera/world 前后一致 | 图像在 raw MCP image block，URN 不是 URL；capture 已适配，状态变化会失败并保留证据 |
+| 性能快照 | GT/RT/RHI/GPU timing、CPU tree、实际 GPU Compute/Graphics pass tree | 可读当前编辑器负载；不能据此宣称游戏帧预算达标 |
+| 项目文件 | scoped 多语言文件写入、两页 cursor 读取、拼接一致、精确删除 | 用真实虚拟根/返回 cursor，不推断 OS 路径 |
 
-## Changes that affect the client first
+临时 PCG Actor 在 finally 精确移除；两次测试前后 actor 集合、选择及 dirty 包集合
+一致。固定测试资产按指定包保存，没有 Save All 或清除用户 dirty 标记。
 
-1. **Discovery names changed.** The 5.9 MCP settings describe search mode as
-   exposing `list_toolsets`, `describe_toolsets`, `describe_tools`, and
-   `call_tool`; the 5.8 settings describe the singular `describe_toolset`.
-   Inspect live `tools/list` and the returned schemas before adapting dispatch.
-2. **Official Python execution is available through a new toolset.**
-   `EditorToolset/Content/Python/editor_toolset/toolsets/python_scripting.py`
-   declares `PythonScriptingTools.read_me`, `execute_python`, `search_symbols`
-   and `get_symbol`. The executor runs on the editor game thread and supports
-   top-level `await`. Its instructions require reading `read_me` first and
-   looking up public APIs through the symbol tools. Discover this built-in
-   route before considering Python Remote Execution for a missing operation.
-   Existing `run-script` helpers still expect the 5.8 ProgrammaticToolset
-   contract and have not been validated or ported here.
-3. **Blueprint operations moved to native tools.** The new `BlueprintToolsets`
-   plugin contains `UBlueprintToolset` and `UBlueprintDslToolset`. The remaining
-   Python Blueprint module explicitly says most graph/node/pin/variable/layout
-   operations moved to native C++. Compare argument and result schemas rather
-   than treating every moved function as a newly added capability.
-4. **Settings and protocol handling expanded.** The ModelContextProtocol plugin
-   descriptor is enabled by default in the inspected 5.9 build; the settings
-   class itself still defaults `bAutoStartServer` to false. Effective startup
-   also depends on the host/configuration, so plugin presence is not proof of a
-   listening server. New settings cover origins, maximum protocol version,
-   project/user instructions and media dumping. Source still supports the
-   2025-06-18 initialization version used by the existing client; newer protocol
-   support is not a reason to change the client default without testing.
+## 已确认问题与未测部分
 
-## Useful control additions to test
+- **后台 Sequencer spawnable 仍失败。** 显式 sequence 的 AddSpawnableFromClass
+  返回零 GUID、sequence=null；GetBindings 为空。未标 isError 也不代表成功。
+  未扩大旧 5.8 fallback 的构建白名单。
+- **CSV profiler 文本读取数值错误。** 真实 10 帧 / 254 stats 录制，原文件
+  FrameTime 首值 23.2072，而 ReadStatValues 为十个零；原 EVENTS 全空但
+  ListEvents 返回 timing 数字，已复读确认。元数据可读、ReduceStat 与同一解析器
+  一致都不证明数值正确。分析前须用正常 CSV reader 对照；未改引擎，未测 csv.bin。
+- **StateTree 模板不能盲目 getter→setter。** 默认完整 JSON 含隐藏内部 enum，
+  原样回放被拒绝；setter 会替换结构体，不能删字段覆盖生产配置。
+- **Rewind 仅 session 查询通过。** inactive / duration=0，无真实录制，故事件、
+  属性、对象及 trace 读取未测。
+- **Knowledge bases 为空。** 注册 schema 不代表已有知识库；未执行条目查询/写入。
+- Input/Geometry/MetaSound 等其他注册领域未做功能验收。MRQ、打包目标、真实
+  runtime 与 UE 5.8 live 回归均不在本次通过范围。
 
-The following counts cover only C++ `AICallable` declarations in source headers
-and decorated Python `tool_call` methods in the named plugin, excluding tests.
-They are not counts of registered or successfully tested tools.
+## 技能与版本使用
 
-| Area | Installed-source findings | First useful check |
-|---|---|---|
-| Blueprint | Native graph editing plus variable categories/tooltips, delegate helpers, connected subgraphs, graph diffs and GraphDsl revision-based edits | Inspect an existing test Blueprint, then author/compile a scoped candidate |
-| StateTree | 9 declarations in 5.8, 49 in 5.9; adds subtree/state/task/condition/consideration/evaluator/global-task editing and compilation | Read an existing fixture, then add/remove a task on a candidate |
-| Materials / objects | `GetStatistics`, `DiffMaterial`, `DiffFunction`, and `ObjectToolset.GetPropertySchema` | Read shader statistics, compare two known material assets and inspect a nested property schema |
-| Niagara | 56 declarations in 5.8, 57 in 5.9; adds `SetNiagaraScriptDescription` | Check renderer/stack/compile contracts before testing script-description writes |
-| PCG | 31 declarations in 5.8, 33 in 5.9; adds `WaitForGraphInstance` and `GetExecutionSources` | Inspect evaluation sources and await a known generated graph |
-| Capture | New SceneCaptureToolset lists viewports, reads views and captures an explicit transform or an active view | Verify capture output and that the user's camera stays unchanged |
-| Performance / debugging | New PerfToolset reads CSV profiler information/statistics; RewindDebuggerToolset exposes recorded object events/properties and trace details | Inspect existing recordings; do not infer live CPU/GPU profiling from CSV queries |
-| Knowledge / files | New KnowledgeBaseToolset queries knowledge and can write entries; FileSystemToolset provides scoped file operations | Start with a knowledge query and a read in the test project's directory |
+本分支重写 core 入口，并更新 material、Niagara、Sequencer、flipbook 的传输与
+版本路由。共享 client、Blueprint inspector/lint、capture 已适配所述 5.9 路径。
+**这不代表所有旧高层 builder/render/graph helper 已移植**；先查其版本覆盖，
+未移植部分走实时原生 schema 和官方 Python。
 
-The inspected `Experimental/Toolsets` directory contains 27 plugin directories
-in 5.8 and 50 in 5.9 (25 newly present, two absent from that location). This is
-only a directory comparison. Functions also moved to other engine modules;
-neither an absent directory nor a lower per-plugin declaration count proves
-that a capability was removed. In particular, animation/Sequencer tools need
-cross-module discovery before updating the existing sequencing helpers.
+保留独立 UE 5.8 checkout 与已安装 junction。此 worktree 的五个 sibling 包一起
+使用，避免 import 跨入稳定副本。8000 留给原设置，测试优先 8001；使用绝对
+`.uproject` guard、独立 UE_MCP_CACHE_DIR，初次发现可用 --no-cache --new-session。
+本次没有切换全局 junction 或发布远端。
 
-## Validation order for this branch
+按需读取：
 
-1. Connect only to the intended 5.9 test editor, using a separate port/cache and
-   an absolute project guard. Capture editor identity and fresh `tools/list`.
-2. Check discovery dispatch and describe individual tools before using them.
-3. Verify read paths in Blueprint, material, Niagara, PCG and Sequencer domains.
-4. Exercise writes only in the selected test project; read back, compile and
-   check behavior according to the changed contract.
-5. Before sharing changes with the stable skills, run the relevant checks in a
-   5.8 editor too, retaining the 5.8 routes where the schemas differ.
+- [Blueprint / 官方 Python](ue-5.9-blueprint-python.md)
+- [StateTree / PCG](ue-5.9-statetree-pcg.md)
+- [UMG / SceneCapture / profiling / files](ue-5.9-editor-tools.md)
+- [材质](../../unreal-material-artist/references/ue-5.9-material-mcp.md)
+- [Niagara](../../niagara-vfx-artist/references/ue-5.9-niagara-mcp.md)
+- [Sequencer](../../unreal-sequencer/references/ue-5.9-sequencer.md)
 
-Raw source snapshots and machine-specific paths belong in ignored
-`.codex/session/ue59-setup/`, not in the reusable skill package.
+## 安装源码对比的限度
 
-Official background: [5.9 Preview release notes](https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-5-9-release-notes?lang=en-US)
-and [MegaJam Preview announcement](https://forums.unrealengine.com/t/unreal-engine-5-9-megajam-preview/2852840).
+此前静态扫描仅计命名插件中的 AICallable / decorated tool 声明，排除测试：
+StateTree 9→49、Niagara 56→57、PCG 31→33；Experimental/Toolsets 子目录
+27→50。这些只能作为候选线索，不能与 live 总量相减或换算覆盖率。目录缺失可能
+是跨模块迁移，声明增加也可能尚未注册；操作结论以实测为准。
+
+官方背景：[5.9 Preview release notes](https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-5-9-release-notes?lang=en-US)
+与 [Preview announcement](https://forums.unrealengine.com/t/unreal-engine-5-9-megajam-preview/2852840)。

@@ -10,7 +10,7 @@ description: Use when Codex needs a UE Material/Shader Specialist - designing, a
 **Sibling skills:** install `unreal-engine-mcp` in the same `skills/` folder. Every editor-connected tool imports its shared `scripts/ue_mcp` client and stops with a clear error when it is missing; local-only tools run without it. `niagara-vfx-artist` and `cm-imagegen` are workflow partners, not code dependencies.
 
 Follow the [shared UE conventions](../unreal-engine-mcp/references/shared-conventions.md): background editor connections only, MCP first with
-Python Remote Execution for a verified gap, and Chinese annotations on new or
+official Python for a verified gap, and Chinese annotations on new or
 modified material modules (comment frames, Chinese parameter groups and
 descriptions, stable module IDs; existing parameter identifiers unchanged).
 
@@ -18,7 +18,24 @@ For live parameter/lifetime or deployment changes, select the relevant
 [runtime acceptance cases](references/runtime-acceptance.md): MID/MPC ownership,
 slot restoration, pooled reuse, instance custom data and target-platform cook.
 
-Use Epic's MCP (UE 5.8+) through the sibling `unreal-engine-mcp/scripts/builtin_mcp.py`, discovering the live schema of MaterialTools, MaterialInstanceTools, ObjectTools, TextureTools, AssetTools and ProgrammaticToolset before calling them. Editor operations use MCP first, with Remote Execution only for identified gaps such as unavailable shader statistics. `preview_matrix.py --execute` captures only the axes MCP can drive and leaves the rest pending staging; that does not authorize UI automation. Local image QA, packing, manifests and reports need no editor. Details: [official-toolsets-vs-local.md](references/official-toolsets-vs-local.md).
+For UE 5.9, start with [verified native material control](references/ue-5.9-material-mcp.md).
+Use the sibling `unreal-engine-mcp/scripts/builtin_mcp.py` with live schemas for
+`EditorToolset.MaterialToolset`, `MaterialInstanceToolset`, `ObjectToolset`,
+`TextureToolset` and `AssetToolset`. Native graph writes, shader statistics and
+material/function diffs are covered by MCP. Compose registered tools through
+`PythonScriptingTools.execute_python` using `await call_tool(...)`; read its
+`read_me` and look up symbols first. For an actual native-tool gap, use public
+`unreal.*` APIs through that same official MCP Python tool before considering
+Remote Execution.
+
+The bundled material builders, audits and capture helpers retain their UE 5.8
+contracts unless individually validated on the target build. On 5.8 discover
+`MaterialTools` / `MaterialInstanceTools` / `ObjectTools` / `AssetTools` and
+`ProgrammaticToolset`; use Remote Execution only for a verified gap there.
+On 5.9 use the native calls above instead of substituting old tool or argument
+names. `preview_matrix.py --execute` covers only staged axes supported by its
+validated route. Local image QA, packing, manifests and reports need no editor.
+Details: [official-toolsets-vs-local.md](references/official-toolsets-vs-local.md).
 
 ## Role
 
@@ -40,13 +57,13 @@ With `niagara-vfx-artist` (the VFX Lead): accept its material contract, implemen
    Carrier rules (Niagara ribbon UV `U = length`, `V = width`; ribbon breakup; wrapped meshes; two-sided additive layering; SubUV sprites; `_VFX` texture suffix): [carrier-and-ribbon-rules.md](references/carrier-and-ribbon-rules.md). Fire/flame/energy trails: [niagara-ribbon-flame-trail.md](references/niagara-ribbon-flame-trail.md).
    Parameters handed to Niagara, Blueprint, MIDs or artists get units, ranges, owners and tunability through [material-parameter-schema.md](references/material-parameter-schema.md) / `tools/material_parameter_schema.py`.
 
-4. **Read before writing.** For existing assets read the graph and outputs, expressions, parameters, MI override chain, instruction and sampler counts and stale overrides first: `tools/material_audit.py`, `tools/material_domain_audit.py`. Keep the default MCP graph source; `--graph-source remote` is a legacy opt-in for an explicitly requested transport override or a documented gap, not a speed shortcut. Shader-statistics reads need their own verified MCP gap.
+4. **Read before writing.** For existing assets read the graph and outputs, expressions, parameters, MI override chain, instruction and sampler counts and stale overrides first. On 5.9 use native `GetExpressions`, `GetPropertyInput`, `ListParameters` and `GetStatistics`; the version-specific helpers are `tools/material_audit.py` and `tools/material_domain_audit.py`. Keep the default MCP graph source; `--graph-source remote` is a legacy opt-in for an explicitly requested transport override or a documented gap. Discover native statistics before treating their collection as a Python gap.
 
 5. **Choose texture versus computation deliberately** ([texture-vs-compute.md](references/texture-vs-compute.md)). A named or provided texture keeps its identity: math may reveal, mask, rotate, recolor or remap it, never replace it with a procedural lookalike without approval.
 
 6. **Search the asset library before generating** ([material-asset-library.md](references/material-asset-library.md), `tools/material_asset_library.py search`). Reuse `approved` assets only when they pass the contract and reference-fidelity gate; in reference-driven work library assets are candidates, not authority.
 
-7. **Build the route.** Prefer graph nodes for ordinary math and engine-tracked texture samples; use Custom HLSL only when it improves fidelity or expresses what nodes cannot. Author through live MCP tools: MaterialTools wraps `UMaterialEditingLibrary`, returned UObject references drive later edits, and ProgrammaticToolset batches reads. Known recipes: `tools/material_toolset_builder.py recipe ... --execute` ([material-toolset-builder.md](references/material-toolset-builder.md)). MI families: `tools/material_instance_batch.py`.
+7. **Build the route.** Prefer graph nodes for ordinary math and engine-tracked texture samples; use Custom HLSL only when it improves fidelity or expresses what nodes cannot. Author through live MCP tools and use returned UObject references for later edits. In 5.9 use native `CreateMaterial`, `AddExpression`, `ConnectExpressions` / `ConnectToOutput`, `Recompile` and the instance tools; compose reads with official MCP Python. Existing 5.8 recipes: `tools/material_toolset_builder.py recipe ... --execute` ([material-toolset-builder.md](references/material-toolset-builder.md)); MI families: `tools/material_instance_batch.py`.
 
 8. **Plan, generate and QA textures.** Start with [texture-strategy-selection-and-rules.md](references/texture-strategy-selection-and-rules.md) (single texture vs flipbook/SubUV vs atlas vs mask); VFX prompts in [texture-prompts-vfx.md](references/texture-prompts-vfx.md); foliage and water in [texture-domain-foliage-water.md](references/texture-domain-foliage-water.md); read [texture-prompt-framework.md](references/texture-prompt-framework.md) and [generated-texture-qa.md](references/generated-texture-qa.md) before generating. Generate with the sibling `cm-imagegen` skill, then `tools/texture_asset_report.py`; register reusable passes in the library and reject failures. Full texture sets: [texture-set-pipeline.md](references/texture-set-pipeline.md); provenance: [material-source-provenance.md](references/material-source-provenance.md). Import settings: `tools/texture_import_audit.py`, `tools/texture_import_fix.py` (plan, then `--apply`).
 

@@ -71,7 +71,8 @@ def _parse_toolsets(text: str) -> list[dict[str, str]]:
     entries: list[dict[str, str]] = []
     current: dict[str, str] | None = None
     for line in text.splitlines():
-        match = re.match(r"^- ([A-Za-z0-9_.]+)(?::\s*(.*))?$", line)
+        # 注册名称带命名空间；说明正文也包含 '- Graph:' 等列表，不能算作工具集。
+        match = re.match(r"^- ([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+)(?::\s*(.*))?$", line)
         if match:
             current = {"name": match.group(1), "description": (match.group(2) or "").strip()}
             entries.append(current)

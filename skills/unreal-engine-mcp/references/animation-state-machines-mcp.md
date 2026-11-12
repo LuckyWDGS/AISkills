@@ -151,6 +151,13 @@ end-to-end creation test.
 
 ## StateTree and Behavior Tree features
 
+For UE 5.9 Preview, read the [StateTree / PCG live checks](ue-5.9-statetree-pcg.md)
+before applying the 5.8 inspection-only boundary below. The 5.9 StateTree toolset
+adds state/task/condition/evaluator editing and structured compile results;
+candidate creation and property binding were verified through the official
+PythonScriptingTools public-API route. Runtime task/transition behavior remains
+unverified by those asset-editing tests.
+
 Read the current tree before changing tasks, conditions or selection logic.
 Use the official inspection tools once loaded; returned state/node refs matter
 more than titles. The follow-up confirmed both toolsets registered and described

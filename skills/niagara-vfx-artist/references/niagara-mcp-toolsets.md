@@ -2,6 +2,10 @@
 
 Checked: 2026-10-28, installed UE 5.8.4 / CL 58902052.
 
+This reference describes the 5.8 helper contracts. For UE 5.9 use
+[live-tested Niagara control](ue-5.9-niagara-mcp.md), including the native
+script-description setter and official MCP Python composition.
+
 ## Primary route
 
 Use Epic's ModelContextProtocol server directly and inspect live Niagara

@@ -2,6 +2,10 @@
 
 Checked: 2026-10-28, installed UE 5.8.4 / CL 58902052.
 
+This reference describes the 5.8 helpers. For UE 5.9 use
+[native material control](ue-5.9-material-mcp.md), including native statistics,
+diffs, property schemas and official MCP Python composition.
+
 ## Control path
 
 Use Epic's ModelContextProtocol server directly. The sibling

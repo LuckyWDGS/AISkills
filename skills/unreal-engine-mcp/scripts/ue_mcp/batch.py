@@ -104,6 +104,16 @@ def referenced_packages(entries: list[dict[str, Any]]) -> list[str]:
     return sorted(found)
 
 
+def _package_states(client: UnrealMcpClient, packages: list[str]) -> tuple[dict[str, bool | None], dict[str, str]]:
+    states, errors = {}, {}
+    for package in packages:
+        try:
+            states[package] = client.package_dirty(package)
+        except McpError as exc:
+            errors[package] = str(exc)
+    return states, errors
+
+
 def run_batch(client: UnrealMcpClient, entries: list[dict[str, Any]], *,
               dry_run: bool = False, continue_on_error: bool = False, allow_pie: bool = False) -> dict[str, Any]:
     """Run calls sequentially in one session; stop at the first failure unless told otherwise.
@@ -113,7 +123,8 @@ def run_batch(client: UnrealMcpClient, entries: list[dict[str, Any]], *,
     Execution is refused while PIE runs (asset queries are unreliable then) unless ``allow_pie``.
     Every package the steps reference is checked before and after: ``left_dirty`` lists those
     that end unsaved but were clean or absent before, e.g. a parent material touched by an
-    instance edit. Packages the steps never name are not checked.
+    instance edit. Failed prechecks refuse execution; failed postchecks preserve step results
+    and report unknown state, never clean. Packages the steps never name are not checked.
     """
     problems = validate_batch(client, entries)
     if problems or dry_run:
@@ -125,7 +136,13 @@ def run_batch(client: UnrealMcpClient, entries: list[dict[str, Any]], *,
                 "problems": ["Play-In-Editor is running: asset queries are unreliable and writes unsafe. "
                              "Stop PIE (or pass --allow-pie for PIE-aware reads) and run again."]}
     packages = referenced_packages(entries)
-    before = {package: client.package_dirty(package) for package in packages}
+    before, before_errors = _package_states(client, packages)
+    if before_errors:
+        return {"schema_version": SCHEMA_VERSION, "ok": False, "validated": True, "refused": "package_state",
+                "problems": [f"Cannot check package before execution: {p}: {error}" for p, error in before_errors.items()],
+                "counts": {}, "results": [], "checked_packages": packages, "left_dirty": [],
+                "unknown_dirty": sorted(before_errors), "package_state_errors": {"before": before_errors},
+                "package_state": {"before": before}}
     results: list[dict[str, Any]] = []
     stopped = False
     for index, entry in enumerate(entries):
@@ -153,6 +170,10 @@ def run_batch(client: UnrealMcpClient, entries: list[dict[str, Any]], *,
     counts: dict[str, int] = {}
     for row in results:
         counts[row["status"]] = counts.get(row["status"], 0) + 1
-    left_dirty = [package for package in packages if client.package_dirty(package) and not before.get(package)]
-    return {"schema_version": SCHEMA_VERSION, "ok": counts.get("ok", 0) == len(results), "validated": True,
-            "counts": counts, "results": results, "checked_packages": packages, "left_dirty": left_dirty}
+    after, after_errors = _package_states(client, packages)
+    left_dirty = [package for package in packages if after.get(package) is True and not before.get(package)]
+    return {"schema_version": SCHEMA_VERSION, "ok": counts.get("ok", 0) == len(results) and not after_errors,
+            "validated": True, "counts": counts, "results": results, "checked_packages": packages,
+            "left_dirty": left_dirty, "unknown_dirty": sorted(after_errors),
+            "package_state_errors": {"after": after_errors} if after_errors else {},
+            "package_state": {"before": before, "after": after}}

@@ -9,6 +9,7 @@ import threading
 import unittest
 
 from unittest.mock import patch
+from ue_mcp.protocol import _parse_toolsets
 
 from builtin_mcp import (
     McpError, SessionExpired, UnrealMcpClient, _decode_text_value, brief_tools, check_expected_project,
@@ -17,7 +18,7 @@ from builtin_mcp import (
 
 
 @contextlib.contextmanager
-def server(*, native=False, sse=False, tool_error=False, sessions=None):
+def server(*, native=False, modern=False, describe_error=False, sse=False, tool_error=False, sessions=None):
     """``sessions``: a set of live session ids; when given, unknown ids get HTTP 404 like UE."""
     calls = []
     schema = {"name": "exists", "inputSchema": {"type": "object", "properties": {"asset_path": {"type": "string"}}}}
@@ -61,6 +62,9 @@ def server(*, native=False, sse=False, tool_error=False, sessions=None):
                         result = {"tools": [{**schema, "name": qualified + ".exists"}]}
                     else:
                         result = {"tools": [], "nextCursor": "page2"}
+                elif modern:
+                    result = {"tools": [{"name": n} for n in (
+                        "list_toolsets", "describe_toolsets", "describe_tools", "call_tool")]}
                 else:
                     result = {"tools": [{"name": n} for n in ("list_toolsets", "describe_toolset", "call_tool")]}
             elif method == "tools/call":
@@ -69,10 +73,17 @@ def server(*, native=False, sse=False, tool_error=False, sessions=None):
                     value = "- " + qualified + "\n"  # Description may be absent.
                 elif name == "describe_toolset":
                     value = json.dumps({"tools": [schema]})
+                elif name == "describe_toolsets":
+                    assert params["arguments"] == {"toolset_names": [qualified], "include_schemas": True}
+                    value = json.dumps({"toolsets": {qualified: {"tools": {"exists": schema}}}})
+                elif name == "describe_tools":
+                    assert params["arguments"]["tool_names"] == [qualified + ".exists"]
+                    value = json.dumps({"errors": {qualified + ".exists": "fixture unavailable"}} if describe_error
+                                       else {"tools": {qualified + ".exists": schema}})
                 else:
                     value = json.dumps({"found": True, "label": "材质"}, ensure_ascii=False)
                 result = {"content": [{"type": "text", "text": value}]}
-                if tool_error and name not in {"list_toolsets", "describe_toolset"}:
+                if tool_error and name not in {"list_toolsets", "describe_toolset", "describe_toolsets", "describe_tools"}:
                     result = {"isError": True, "content": [{"type": "text", "text": "asset unavailable"}]}
             else:
                 raise AssertionError(method)
@@ -103,6 +114,33 @@ def server(*, native=False, sse=False, tool_error=False, sessions=None):
 
 
 class ClientTests(unittest.TestCase):
+    def test_description_bullets_do_not_become_fake_toolsets(self):
+        rows = _parse_toolsets('- Editor.Toolset: description\n- Graph: ""\n- Node: Name\n- Other.Tools\n')
+        self.assertEqual([row['name'] for row in rows], ['Editor.Toolset', 'Other.Tools'])
+        self.assertIn('- Graph:', rows[0]['description'])
+
+    def test_modern_per_tool_discovery_and_validated_dispatch(self):
+        with server(modern=True) as (client, calls):
+            result = client.call_resolved_tool("AssetTools", "exists", {"asset_path": "/Game/Test"})
+            self.assertTrue(_decode_text_value(result)["found"])
+            names = [c["params"]["name"] for c in calls if c["method"] == "tools/call"]
+            self.assertEqual(names, ["list_toolsets", "describe_tools", "call_tool"])
+            with self.assertRaisesRegex(McpError, "unknown argument"):
+                client.call_resolved_tool("AssetTools", "exists", {"asset_pat": "/Game/Test"})
+            self.assertEqual(sum(c["method"] == "tools/call" and c["params"]["name"] == "call_tool" for c in calls), 1)
+
+    def test_modern_full_toolset_envelope(self):
+        with server(modern=True) as (client, calls):
+            value = client.describe_toolset("AssetTools")
+            self.assertIn("exists", value["tools"])
+            self.assertNotIn("toolsets", value)
+
+    def test_modern_partial_discovery_failure_never_dispatches(self):
+        with server(modern=True, describe_error=True) as (client, calls):
+            with self.assertRaisesRegex(McpError, "fixture unavailable"):
+                client.call_resolved_tool("AssetTools", "exists", {})
+            self.assertFalse(any(c["method"] == "tools/call" and c["params"]["name"] == "call_tool" for c in calls))
+
     def test_search_discovery_and_json_call(self):
         with server() as (client, calls):
             result = client.call_resolved_tool("AssetTools", "exists", {"asset_path": "/Game/Test"})
@@ -134,6 +172,17 @@ class ClientTests(unittest.TestCase):
 
 
 class SchemaCacheTests(unittest.TestCase):
+    def test_modern_descriptor_cache_and_no_retry_after_write_failure(self):
+        with tempfile.TemporaryDirectory() as cache, server(modern=True, tool_error=True) as (base, calls):
+            first = UnrealMcpClient(base.url, "2025-11-25", 5, cache_dir=Path(cache))
+            first.find_tool("AssetTools", "exists")
+            cached = UnrealMcpClient(base.url, "2025-11-25", 5, cache_dir=Path(cache))
+            with self.assertRaisesRegex(McpError, "asset unavailable"):
+                cached.call_resolved_tool("AssetTools", "exists", {})
+            self.assertEqual(sum(c["method"] == "tools/call" and c["params"]["name"] == "describe_tools" for c in calls), 1)
+            self.assertEqual(sum(c["method"] == "tools/call" and c["params"]["name"] == "call_tool" for c in calls), 1)
+            self.assertFalse(cached._cache_file("editor_toolset.toolsets.asset.AssetTools.exists").exists())
+
     def describes(self, calls):
         return [c for c in calls if c["method"] == "tools/call" and c["params"]["name"] == "describe_toolset"]
 
@@ -396,6 +445,29 @@ class BatchTests(unittest.TestCase):
         report = run_batch(client, self.entries({"tool": "a", "args": {"m": {"refPath": "/Game/M/M_Parent.M_Parent"}}}))
         self.assertEqual(report["left_dirty"], [])
 
+    def test_failed_package_precheck_refuses_all_writes(self):
+        client = FakeBatchClient()
+        rows = self.entries({"tool": "write", "args": {"path": "/Game/Test"}})
+        with patch.object(client, "package_dirty", side_effect=McpError("Not run: slow task")):
+            report = run_batch(client, rows)
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["refused"], "package_state")
+        self.assertEqual(report["unknown_dirty"], ["/Game/Test"])
+        self.assertEqual(client.sent, [])
+
+    def test_failed_package_postcheck_keeps_results_and_does_not_replay(self):
+        client = FakeBatchClient()
+        rows = self.entries({"tool": "write", "args": {"path": "/Game/Test"}})
+        with patch.object(client, "package_dirty", side_effect=[False, McpError("Not run: slow task")]) as query:
+            report = run_batch(client, rows)
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["counts"], {"ok": 1})
+        self.assertEqual(report["results"][0]["status"], "ok")
+        self.assertEqual(report["unknown_dirty"], ["/Game/Test"])
+        self.assertIn("slow task", report["package_state_errors"]["after"]["/Game/Test"])
+        self.assertEqual(client.sent, ["write"])
+        self.assertEqual(query.call_count, 2)
+
     def test_referenced_packages(self):
         from ue_mcp.batch import referenced_packages
         entries = [{"args": {"expr": {"refPath": "/Game/M/M_X.M_X:MaterialExpressionAdd_3"}, "cls": "/Script/Engine.Material",
@@ -484,7 +556,83 @@ class BriefAndProjectTests(unittest.TestCase):
         self.assertFalse(endpoint_owner("http://10.0.0.5:8000/mcp")["known"])
 
 
+class CliReadinessTests(unittest.TestCase):
+    def run_command(self, command, error=None):
+        from unittest.mock import Mock
+        from ue_mcp import cli
+        client = Mock(session_id='s', session_reused=False, initialize_result={'protocolVersion': '2025-11-25'})
+        client.editor_owner.return_value = {'known': True, 'project': 'Test'}
+        if error:
+            client.current_level.side_effect = McpError(error)
+        else:
+            client.current_level.return_value = '/Game/Map'
+        with patch.object(cli, '_connect', return_value=client), patch.object(cli, '_emit') as emit, \
+                patch('sys.argv', ['builtin_mcp.py', command]):
+            code = cli.main()
+        client.current_level.assert_called_once_with()
+        client.close.assert_called_once_with()
+        return code, emit.call_args.args[0]
+
+    def test_initialization_without_state_read_is_not_ready(self):
+        for command in ('status', 'ensure'):
+            with self.subTest(command=command):
+                code, value = self.run_command(command, 'Not run: editor slow task')
+                self.assertEqual(code, 1)
+                self.assertFalse(value['ready'])
+                self.assertIn('slow task', value['editor']['state_read_error'])
+                self.assertEqual(value['editor']['current_level'], '')
+
+    def test_ready_requires_successful_editor_read(self):
+        code, value = self.run_command('ensure')
+        self.assertEqual(code, 0)
+        self.assertTrue(value['ready'])
+        self.assertEqual(value['editor']['current_level'], '/Game/Map')
+
+
 class ToolScriptTests(unittest.TestCase):
+    def test_official_python_preserves_top_level_await_and_unicode(self):
+        client = UnrealMcpClient("http://127.0.0.1:1/mcp", "2025-11-25", 1)
+        script = "await asyncio.sleep(0)\n{'中文': 9}"
+        with patch.object(client, 'call_resolved_tool', return_value={
+                'content': [{'type': 'text', 'text': json.dumps({'returnValue': '{"中文":9}'})}]}) as call:
+            self.assertEqual(client.execute_python(script), {'中文': 9})
+        call.assert_called_once_with('PythonScriptingTools', 'execute_python', {
+            'script': {'content': script, 'language': 'Python'}})
+
+    def test_modern_level_and_dirty_helpers_use_native_argument_names(self):
+        client = UnrealMcpClient("http://127.0.0.1:1/mcp", "2025-11-25", 1)
+        client.list_toolsets = lambda: [{'name': 'EditorToolset.LevelToolset'}, {'name': 'EditorToolset.AssetToolset'}]
+        with patch.object(client, 'call_resolved_tool', return_value={
+                'content': [{'type': 'text', 'text': '{"returnValue":"/Game/Test"}'}]}) as call:
+            self.assertEqual(client.current_level(), '/Game/Test')
+            call.assert_called_once_with('LevelToolset', 'GetCurrentLevel', {})
+        with patch.object(client, 'call_resolved_tool', side_effect=[
+                {'content': [{'type': 'text', 'text': '{"returnValue":true}'}]},
+                {'content': [{'type': 'text', 'text': '{"returnValue":false}'}]}]) as call:
+            self.assertIs(client.package_dirty('/Game/Test'), False)
+            self.assertEqual([c.args for c in call.call_args_list], [
+                ('AssetToolset', 'Exists', {'path': '/Game/Test'}),
+                ('AssetToolset', 'IsDirty', {'assetPath': '/Game/Test'})])
+
+    def test_dirty_helpers_confirm_absence_and_propagate_errors_on_both_versions(self):
+        for modern in (False, True):
+            with self.subTest(modern=modern):
+                client = UnrealMcpClient("http://127.0.0.1:1/mcp", "2025-11-25", 1)
+                toolset = 'AssetToolset' if modern else 'AssetTools'
+                client.list_toolsets = lambda: [{'name': toolset}]
+                with patch.object(client, 'call_resolved_tool', return_value={
+                        'content': [{'type': 'text', 'text': '{"returnValue":false}'}]}) as call:
+                    self.assertIsNone(client.package_dirty('/Game/Missing'))
+                    call.assert_called_once_with(toolset, 'Exists' if modern else 'exists', {'path': '/Game/Missing'})
+                with patch.object(client, 'call_resolved_tool', side_effect=McpError('Not run: slow task')):
+                    with self.assertRaisesRegex(McpError, 'slow task'):
+                        client.package_dirty('/Game/Test')
+                with patch.object(client, 'call_resolved_tool', side_effect=[
+                        {'content': [{'type': 'text', 'text': '{"returnValue":true}'}]},
+                        {'content': [{'type': 'text', 'text': '{"unexpected":false}'}]}]):
+                    with self.assertRaisesRegex(McpError, 'non-boolean'):
+                        client.package_dirty('/Game/Test')
+
     def run_with(self, text):
         client = UnrealMcpClient("http://127.0.0.1:1/mcp", "2025-11-25", 1)
         sent = []

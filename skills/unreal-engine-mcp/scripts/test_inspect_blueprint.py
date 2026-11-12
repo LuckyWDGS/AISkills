@@ -1,10 +1,17 @@
 """Topology and read-only capture regressions; no Unreal editor required."""
 
+from contextlib import redirect_stdout
 import copy
+import io
 import json
+import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+import inspect_blueprint as inspector
 
 from inspect_blueprint import (
     INPUT, OUTPUT, ReadOnlyCapture, analyze_snapshot, asset_paths, capture,
@@ -157,7 +164,82 @@ class FakeClient:
         return {"content": [{"type": "text", "text": json.dumps({"returnValue": value})}]}
 
 
+class NativeClient(FakeClient):
+    def __init__(self, *, change_comment=False, bad_variables=False):
+        super().__init__(dirty=False)
+        self.change_comment, self.bad_variables = change_comment, bad_variables
+        self.comment_reads, self.described = 0, []
+        first, second = {"refPath": GRAPH + ".K2Node_Event_0"}, {"refPath": GRAPH + ".K2Node_CallFunction_0"}
+        source = {"node": first, "indexId": 0, "direction": OUTPUT}
+        target = {"node": second, "indexId": 0, "direction": INPUT}
+        self.native_nodes = [
+            {"node": first, "typeId": "事件|BeginPlay", "position": {"x": 0, "y": 0},
+             "inputPins": [], "outputPins": [{"name": "then", "typeId": "执行", "pinId": source,
+                                               "connectedPins": [target], "value": ""}]},
+            {"node": second, "typeId": "调用|Probe", "position": {"x": 400, "y": 0},
+             "inputPins": [{"name": "execute", "typeId": "执行", "pinId": target,
+                            "connectedPins": [source], "value": ""}], "outputPins": []},
+        ]
+
+    def list_toolsets(self):
+        return [{"name": "EditorToolset.AssetToolset"}, {"name": "BlueprintToolsets.BlueprintToolset"},
+                {"name": "EditorToolset.EditorAppToolset"}]
+
+    def describe_toolset(self, name):
+        self.described.append(name)
+        return super().describe_toolset(name)
+
+    def call_resolved_tool(self, toolset, tool, arguments):
+        self.calls.append((toolset, tool, copy.deepcopy(arguments)))
+        if tool == "IsPIERunning":
+            value = self.pie
+        elif tool == "IsDirty":
+            value = self.was_dirty
+        elif tool == "GetParent":
+            value = {"refPath": "/Script/Engine.Actor"}
+        elif tool == "ListVariables":
+            value = ["wrong legacy response"] if self.bad_variables else [{"name": "ProbeValue", "bWritable": True}]
+        elif tool == "ListEventDispatchers":
+            value = []
+        elif tool == "GetVariableCategory":
+            value = "测试|状态"
+        elif tool == "ListGraphs":
+            value = [{"refPath": GRAPH}]
+        elif tool == "FindNodes":
+            value = [n["node"] for n in self.native_nodes]
+        elif tool == "GetNodeInfos":
+            value = [n for n in self.native_nodes if n["node"] in arguments["nodes"]]
+        elif tool == "ListCommentBoxes":
+            value = [{"refPath": GRAPH + ".EdGraphNode_Comment_0"}]
+        elif tool == "GetCommentBoxText":
+            self.comment_reads += 1
+            value = "UE59.Probe｜验证入口" + (" changed" if self.change_comment and self.comment_reads > 1 else "")
+        elif tool == "GetNodesInCommentBox":
+            value = [n["node"] for n in self.native_nodes]
+        else:
+            raise AssertionError(f"Unexpected editor operation: {toolset}.{tool}")
+        return {"content": [{"type": "text", "text": json.dumps({"returnValue": value}, ensure_ascii=False)}]}
+
+
 class CaptureTests(unittest.TestCase):
+    def test_cli_endpoint_precedence_explicit_then_environment_then_legacy_default(self):
+        for env_url, explicit, expected in (
+                (None, None, "http://127.0.0.1:8000/mcp"),
+                ("http://127.0.0.1:8001/mcp", None, "http://127.0.0.1:8001/mcp"),
+                ("http://127.0.0.1:8001/mcp", "http://127.0.0.1:8002/mcp", "http://127.0.0.1:8002/mcp")):
+            with self.subTest(env_url=env_url, explicit=explicit):
+                environment = {"UE_MCP_CACHE_DIR": "unused-cache"}
+                if env_url:
+                    environment["UNREAL_MCP_URL"] = env_url
+                command = ["inspect_blueprint.py", "/Game/Test", "--out", "unused"]
+                if explicit:
+                    command += ["--url", explicit]
+                with patch.dict(os.environ, environment, clear=True), patch.object(sys, "argv", command), \
+                        patch.object(inspector, "UnrealMcpClient") as constructor, \
+                        patch.object(inspector, "capture", return_value=0), redirect_stdout(io.StringIO()):
+                    self.assertEqual(inspector.main(), 0)
+                self.assertEqual(constructor.call_args.args[0], expected)
+
     def test_official_only_preserves_existing_dirty_asset(self):
         client = FakeClient(dirty=True)
         with tempfile.TemporaryDirectory() as temp:
@@ -220,6 +302,54 @@ class CaptureTests(unittest.TestCase):
         for value in ("Test", "/Game/Test.Test_C", "/Game/Test.Test:EventGraph", "Blueprint'/Game/Test.Test'"):
             with self.assertRaises(ValueError):
                 asset_paths(value)
+
+    def test_native_capture_selects_live_schemas_and_normalizes_only_report_fields(self):
+        client = NativeClient()
+        raw_nodes = copy.deepcopy(client.native_nodes)
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "capture"
+            self.assertEqual(capture(client, "/Game/Test", out, verify_snapshot=True, batch_size=1), 0)
+            result = json.loads((out / "result.json").read_text(encoding="utf-8"))
+            data = json.loads((out / "snapshot.json").read_text(encoding="utf-8"))
+            topology = json.loads((out / "connections.json").read_text(encoding="utf-8"))
+            self.assertTrue(result["snapshot_unchanged"])
+            self.assertFalse(result["dirty_before"])
+            self.assertFalse(result["dirty_after"])
+            self.assertEqual(topology["totals"]["execution"], 1)
+            self.assertTrue(all(edge["reciprocal"] for edge in topology["edges"]))
+            self.assertEqual(data["variables"], ["ProbeValue"])
+            self.assertEqual(data["variable_infos"], [{"name": "ProbeValue", "bWritable": True}])
+            self.assertEqual(data["categories"], {"ProbeValue": "测试|状态"})
+            self.assertEqual(data["annotations"][0]["members"], ["K2Node_Event_0", "K2Node_CallFunction_0"])
+            self.assertEqual(data["source_contract"]["blueprint_toolset"], "BlueprintToolset")
+            pin = data["graphs"][0]["nodes"][0]["output_pins"][0]
+            self.assertEqual(pin["pin_id"]["index_id"], 0)
+            calls = json.loads((out / "calls.json").read_text(encoding="utf-8"))
+            node_result = next(row["result"] for row in calls if row["tool"] == "GetNodeInfos")
+            self.assertIn("indexId", node_result["content"][0]["text"])
+        self.assertEqual(client.described, ["EditorAppToolset", "AssetToolset", "BlueprintToolset"])
+        self.assertEqual(client.native_nodes, raw_nodes)
+        self.assertEqual([a for _, tool, a in client.calls if tool == "IsDirty"], [{"assetPath": "/Game/Test"}] * 2)
+        self.assertTrue(all("index_id" not in json.dumps(args) for _, _, args in client.calls))
+        self.assertFalse(any(t in {"get_node_infos", "is_dirty"} for _, t, _ in client.calls))
+
+    def test_native_annotation_reread_detects_changes_without_editor_writes(self):
+        client = NativeClient(change_comment=True)
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "capture"
+            self.assertEqual(capture(client, "/Game/Test", out, verify_snapshot=True), 1)
+            result = json.loads((out / "result.json").read_text(encoding="utf-8"))
+            self.assertFalse(result["snapshot_unchanged"])
+            self.assertIn("changed between snapshots", result["error"])
+        self.assertFalse(client.was_dirty)
+
+    def test_native_schema_mismatch_fails_without_legacy_fallback(self):
+        client = NativeClient(bad_variables=True)
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "capture"
+            self.assertEqual(capture(client, "/Game/Test", out), 1)
+            self.assertIn("BlueprintVariableInfo", (out / "result.json").read_text(encoding="utf-8"))
+        self.assertTrue(all(toolset != "BlueprintTools" for toolset, _, _ in client.calls))
 
 
 if __name__ == "__main__":

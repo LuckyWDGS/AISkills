@@ -71,3 +71,13 @@ def call_tool(skill_root: Path | None, toolset: str, tool: str, arguments: dict[
         return _decode_text_value(client.call_resolved_tool(toolset, tool, arguments))
     finally:
         client.close()
+
+
+def execute_python(skill_root: Path | None, script: str, *, url: str = DEFAULT_MCP_URL,
+                   timeout: float = 180, project: str | None = None) -> Any:
+    """5.9 官方执行入口；调用方先读 read_me 并查过所用 Unreal symbol。"""
+    client = connect(skill_root, url=url, timeout=timeout, project=project)
+    try:
+        return client.execute_python(script)
+    finally:
+        client.close()

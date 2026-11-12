@@ -38,15 +38,6 @@ def _connect(args: argparse.Namespace) -> UnrealMcpClient:
     return client
 
 
-def _current_level(client: UnrealMcpClient) -> str:
-    try:
-        value = _decode_text_value(client.call_resolved_tool("SceneTools", "get_current_level", {}))
-    except McpError:
-        return ""
-    value = value.get("returnValue", value) if isinstance(value, dict) else value
-    return value.get("refPath", "") if isinstance(value, dict) else str(value or "")
-
-
 def _load_json_object(value: str) -> dict[str, Any]:
     try:
         parsed = json.loads(value)
@@ -74,7 +65,7 @@ def main() -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--url", default=DEFAULT_URL)
+    parser.add_argument("--url", default=os.environ.get("UNREAL_MCP_URL", DEFAULT_URL))
     parser.add_argument("--protocol", default=DEFAULT_PROTOCOL)
     parser.add_argument("--timeout", type=float, default=30.0)
     parser.add_argument("--json", action="store_true", help="Print the complete MCP result as JSON")
@@ -103,6 +94,9 @@ def main() -> int:
     call.add_argument("--args", default="{}", help="JSON object with tool arguments")
     call.add_argument("--args-file", help="Read UTF-8 JSON arguments from a file (recommended on PowerShell)")
     script = sub.add_parser("run-script", help="Run a ProgrammaticToolset script file (def run() -> dict) in one round trip")
+    sub.add_parser("python-readme", help="Read the target editor's PythonScriptingTools execution instructions (UE 5.9)")
+    python_script = sub.add_parser("execute-python", help="Run a UE 5.9 Python file; first read python-readme and look up Unreal APIs")
+    python_script.add_argument("script_file")
     batch = sub.add_parser("batch", help="Run a JSONL file of calls sequentially in one session, with optional readback")
     batch.add_argument("batch_file")
     batch.add_argument("--dry-run", action="store_true", help="Only validate tools and required args against the live schema")
@@ -119,12 +113,19 @@ def main() -> int:
     try:
         client = _connect(args)
         if args.command in {"status", "ensure"}:
+            editor = dict(client.editor_owner())
+            try:
+                editor["current_level"] = client.current_level()
+            except McpError as exc:
+                editor.update(current_level="", state_read_error=str(exc))
+                exit_code = 1
             value = {
                 "url": args.url,
                 "sessionId": client.session_id,
                 **(client.initialize_result or {}),
                 "session": "reused" if client.session_reused else "new",
-                "editor": {**client.editor_owner(), "current_level": _current_level(client)},
+                "ready": "state_read_error" not in editor,
+                "editor": editor,
             }
         elif args.command == "list-tools":
             value = {"tools": client.list_tools()}
@@ -153,6 +154,12 @@ def main() -> int:
             value = result if args.json else _decode_text_value(result)
         elif args.command == "run-script":
             value = client.run_tool_script(Path(args.script_file).read_text(encoding="utf-8-sig"))
+        elif args.command == "python-readme":
+            value = _decode_text_value(client.call_resolved_tool("PythonScriptingTools", "read_me", {}))
+            if isinstance(value, dict) and set(value) == {"returnValue"}:
+                value = value["returnValue"]
+        elif args.command == "execute-python":
+            value = client.execute_python(Path(args.script_file).read_text(encoding="utf-8-sig"))
         elif args.command == "batch":
             value = run_batch(client, load_batch(args.batch_file), dry_run=args.dry_run,
                               continue_on_error=args.continue_on_error, allow_pie=args.allow_pie)
@@ -160,7 +167,8 @@ def main() -> int:
                 output = Path(args.out)
                 output.parent.mkdir(parents=True, exist_ok=True)
                 output.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-                value = {key: value[key] for key in ("ok", "validated", "counts", "problems", "left_dirty") if key in value}
+                value = {key: value[key] for key in ("ok", "validated", "counts", "problems", "left_dirty",
+                                                    "unknown_dirty", "package_state_errors") if key in value}
                 value["out"] = str(output.resolve())
             exit_code = 0 if value["ok"] and not value.get("left_dirty") else 1
         elif args.command == "inventory":

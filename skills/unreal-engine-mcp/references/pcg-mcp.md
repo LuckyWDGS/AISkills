@@ -4,6 +4,10 @@
 遵守[共享后台规则](shared-conventions.md)；PCG 图中的数据边不是 K2 执行线。
 可搜索：override、selector、零点、坡度、ISM、Box、确定性、外部包。
 
+本文主要记录 UE 5.8.4 的工具合同。UE 5.9 Preview 的原生组件执行、活动生成等待、
+执行来源与 DataView 状态变化，先读 [5.9 StateTree / PCG 实测](ue-5.9-statetree-pcg.md)。
+本页旧 helper 在 5.9 上仍需分别验证，传输兼容不代表所有高层脚本已适配。
+
 ## 发现当前能力
 
 先确认目标工程、PIE 状态，读取 `PCGToolset` / `PCGSpatialToolset` 的简表和所需工具
@@ -22,8 +26,9 @@
 | 交互绘制 | DrawSpline：启动视口绘制并等待用户，不用于后台自动化 |
 | 即时图 | PCGSpatialToolset.RunPCGInstantGraph：执行也可能生成世界内容 |
 
-中文环境的 `ListNativeNodes(bCommonOnly=true)` 可能为空；改用 false 并使用返回的
+UE 5.8 中文环境的 `ListNativeNodes(bCommonOnly=true)` 可能为空；改用 false 并使用返回的
 本地化名字查询 schema。不要猜英文节点名，也不要切换用户的编辑器语言。
+UE 5.9 实测此工具已无 bCommonOnly 参数，使用当前 schema。
 Epic 的内置 AgentSkill 可以作为资料，但其中的打开编辑器、旧参数写法不能覆盖当前
 后台操作规则与实时 schema。
 
@@ -118,13 +123,15 @@ Box 控制明确的生成边界，PCG 组件管理生成/清理，Graph Paramete
   返回 true 但只保留第一项。源码通知路径可能重建构造脚本组件。遇到这类部分生效，
   重新解析组件，按实际支持的单字段写入并逐次完整回读；不要盲目重放同一整个结构体。
   仍不可用才对该项使用公开 setter。CDO、组件模板和实例的行为不要混为一谈。
-- 当前 `ExecuteGraphInstance` / `GetNodeDataView` / 实例参数工具的 schema 目标是
+- UE 5.8 的 `ExecuteGraphInstance` / `GetNodeDataView` / 实例参数工具的 schema 目标是
   **PCGVolume**，不要将普通 Actor 或 PCGComponent 强塞进去。
   `ListGraphInstances` 在该构建源码中也只枚举 APCGVolume；空列表不能证明普通蓝图
   Actor 没有 PCG。用 SceneTools 定位 Actor，再由 ActorTools.get_components 查询组件。
   Actor 上可优先测试组件原生的属性变化/自动重新生成。若要显式 Generate/Cleanup，
   确认 MCP 没有组件方法工具后，使用公开 `PCGComponent.generate_local(True)` /
   `cleanup_local(True)`，再回 MCP 轮询状态与真实实例；它们可能异步返回。
+  UE 5.9 的 Execute/DataView 已接受 PCGComponent executionSource，见上方版本实测；
+  不把 5.8 的 Volume 限制套到这两项，也不推定其他实例工具已改变目标类型。
 - 提供中文模块框、组件说明和参数表，完成 BP 编译与严格 lint。日志以 PCG 执行消息、
   生成状态和原生日志为准；无 K2 业务逻辑的包装不必添加无意义的游戏日志函数。
 
@@ -136,9 +143,10 @@ Box 控制明确的生成边界，PCG 组件管理生成/清理，Graph Paramete
 - 检查是否会改世界，只执行当前授权的 owner。`RunPCGInstantGraph` 不是无副作用
   沙箱；Spawner 仍能生成内容。不要运行
   `AI.Toolsets.PCGToolset.Execution.*` 于用户工作世界，其 fixture 会删除全部 APCGVolume。
-- 同一图的执行和 DataView **串行**。DataView 会开启 inspection，第一次没缓存时需要
+- 同一图的执行和 DataView **串行**。UE 5.8 的 DataView 会开启 inspection，第一次没缓存时需要
   重新执行；先核对 owner 和已完成状态。Loop/多实例化节点当前不支持逐迭代 DataView，
-  报限制而不是重复执行到“成功”。不要在 UE 主线程里 sleep 等生成。
+  报限制而不是重复执行到“成功”。UE 5.9 可返回 pending 并自行调度首次 capture，
+  还暴露 executionStack 选择；按实际状态等待/选择，不重复生成。不要在 UE 主线程里 sleep 等生成。
 - `ExecuteGraphInstance` 返回 [] 仅表示没捕获消息。读取 `GetNodeDataView` 的实际输出，
   全量用 endIndex=-1；该构建全量格式是 `data_version:0` 和 `element_0...`。
   分页返回 totalElements，endIndex 为排他上界；空数据集不要发 startIndex=0 的分页请求。

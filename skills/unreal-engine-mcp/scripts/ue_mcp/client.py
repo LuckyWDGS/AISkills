@@ -38,6 +38,7 @@ class UnrealMcpClient:
         self._tools: list[dict[str, Any]] | None = None
         self._toolsets: list[dict[str, Any]] | None = None
         self._schemas: dict[str, Any] = {}
+        self._descriptors: dict[str, dict[str, Any]] = {}
         # Search-mode toolset schemas can be hundreds of KB; cache them per live inventory.
         self.cache_dir = Path(cache_dir) if cache_dir else None
         self.refresh_schema = refresh_schema
@@ -292,9 +293,28 @@ class UnrealMcpClient:
         return self._tools
 
     def search_mode(self) -> bool:
-        return {"list_toolsets", "describe_toolset", "call_tool"}.issubset(
-            {tool["name"] for tool in self.list_tools()}
-        )
+        names = {tool["name"] for tool in self.list_tools()}
+        return {"list_toolsets", "call_tool"}.issubset(names) and bool(
+            names & {"describe_toolset", "describe_toolsets"})
+
+    def _has_top_level_tool(self, name: str) -> bool:
+        return any(tool.get("name") == name for tool in self.list_tools())
+
+    @staticmethod
+    def _described_item(result: Any, collection: str, name: str) -> dict[str, Any]:
+        """5.9 批量发现按名称返回结果；部分失败不能当作有效 schema 缓存。"""
+        _check_tool_result(result)
+        value = _decode_text_value(result)
+        if not isinstance(value, dict):
+            raise McpError(f"Invalid {collection} discovery response for {name}")
+        errors = value.get("errors") or {}
+        if name in errors:
+            raise McpError(f"Cannot describe {name}: {errors[name]}")
+        items = value.get(collection)
+        item = items.get(name) if isinstance(items, dict) else None
+        if not isinstance(item, dict):
+            raise McpError(f"Discovery response omitted {name}")
+        return item
 
     def list_toolsets(self) -> list[dict[str, Any]]:
         if self._toolsets is None:
@@ -366,6 +386,13 @@ class UnrealMcpClient:
     def invalidate_schema(self, name: str) -> None:
         self._schemas.pop(name, None)
         self._schema_source.pop(name, None)
+        for key in list(self._descriptors):
+            if key.startswith(name + "."):
+                self._descriptors.pop(key, None)
+                self._schema_source.pop(key, None)
+                cached_tool = self._cache_file(key)
+                if cached_tool:
+                    cached_tool.unlink(missing_ok=True)
         path = self._cache_file(name)
         if path:
             path.unlink(missing_ok=True)
@@ -382,9 +409,15 @@ class UnrealMcpClient:
                 except (OSError, json.JSONDecodeError):
                     pass
             if self.search_mode():
-                result = self.call_tool("describe_toolset", {"toolset_name": name})
-                _check_tool_result(result)
-                schema = _decode_text_value(result)
+                if self._has_top_level_tool("describe_toolsets"):
+                    result = self.call_tool("describe_toolsets", {
+                        "toolset_names": [name], "include_schemas": True,
+                    })
+                    schema = self._described_item(result, "toolsets", name)
+                else:
+                    result = self.call_tool("describe_toolset", {"toolset_name": name})
+                    _check_tool_result(result)
+                    schema = _decode_text_value(result)
                 if not isinstance(schema, dict):
                     raise McpError(f"Invalid schema returned for {name}")
             else:
@@ -401,6 +434,32 @@ class UnrealMcpClient:
     def find_tool(self, toolset: str, tool: str) -> dict[str, Any] | None:
         """The tool's schema entry, or None. A cache miss is re-checked against the live schema."""
         toolset = self.resolve_toolset(toolset)
+        if self.search_mode() and self._has_top_level_tool("describe_tools"):
+            # 单工具发现避免每次读取整个 Niagara 等大型工具集。
+            name = f"{toolset}.{tool}"
+            if name not in self._descriptors:
+                cache = self._cache_file(name)
+                if cache and cache.is_file() and not self.refresh_schema:
+                    try:
+                        entry = json.loads(cache.read_text(encoding="utf-8"))
+                        if (isinstance(entry, dict) and entry.get("name") in {tool, name}
+                                and isinstance(entry.get("inputSchema"), dict)):
+                            self._descriptors[name] = entry
+                            self._schema_source[name] = "cache"
+                    except (OSError, json.JSONDecodeError):
+                        pass
+                if name not in self._descriptors:
+                    result = self.call_tool("describe_tools", {"tool_names": [name]})
+                    entry = self._described_item(result, "tools", name)
+                    if entry.get("name") not in {tool, name}:
+                        raise McpError(f"Discovery response named the wrong tool for {name}")
+                    if not isinstance(entry.get("inputSchema"), dict):
+                        raise McpError(f"Discovery response omitted inputSchema for {name}")
+                    self._descriptors[name] = entry
+                    self._schema_source[name] = "live"
+                    if cache:
+                        self._write_cache(cache, entry)
+            return self._descriptors[name]
         for attempt in range(2):
             candidates = [
                 item for item in _schema_tools(self.describe_toolset(toolset))
@@ -434,7 +493,9 @@ class UnrealMcpClient:
             })
         else:
             result = self.call_tool(entry["name"], arguments)
-        if isinstance(result, dict) and result.get("isError") and self._schema_source.get(toolset) == "cache":
+        if isinstance(result, dict) and result.get("isError") and (
+                self._schema_source.get(toolset) == "cache"
+                or self._schema_source.get(f"{toolset}.{tool}") == "cache"):
             # The call may have failed on a stale cached schema; refresh it for the next run, never retry here.
             self.invalidate_schema(toolset)
         _check_tool_result(result)
@@ -456,6 +517,25 @@ class UnrealMcpClient:
             except json.JSONDecodeError:
                 pass
         return value
+
+    def execute_python(self, script: str) -> Any:
+        """5.9 官方 Python；先读 read_me、查 symbol，末尾表达式即返回值。
+
+        此接口不转换 5.8 的 def run()/execute_tool 脚本。
+        """
+        result = self.call_resolved_tool("PythonScriptingTools", "execute_python", {
+            "script": {"content": script, "language": "Python"},
+        })
+        return unwrap_result(result)
+
+    def current_level(self) -> str:
+        names = {item["name"].rsplit(".", 1)[-1] for item in self.list_toolsets()}
+        if "LevelToolset" in names:
+            toolset, tool = "LevelToolset", "GetCurrentLevel"
+        else:
+            toolset, tool = "SceneTools", "get_current_level"
+        value = unwrap_result(self.call_resolved_tool(toolset, tool, {}))
+        return str(value.get("refPath", "") if isinstance(value, dict) else value or "")
 
     def _session_file(self) -> Path | None:
         return self.session_dir / f"{self._url_key()}.json" if self.session_dir else None
@@ -493,6 +573,7 @@ class UnrealMcpClient:
         self.session_reused = False
         self._tools = self._toolsets = self._owner = self._fingerprint = None
         self._schemas.clear()
+        self._descriptors.clear()
         self._schema_source.clear()
         self._owner = endpoint_owner(self.url)
         self._check_expected_project()
@@ -503,11 +584,20 @@ class UnrealMcpClient:
         return bool(unwrap_result(self.call_resolved_tool("EditorAppToolset", "IsPIERunning", {})))
 
     def package_dirty(self, package: str) -> bool | None:
-        """Unsaved state of one package; None when it does not exist (yet)."""
-        try:
-            return bool(unwrap_result(self.call_resolved_tool("AssetTools", "is_dirty", {"asset_path": package})))
-        except McpError:
+        """Unsaved state, or None for a confirmed absent asset; query errors propagate."""
+        names = {item["name"].rsplit(".", 1)[-1] for item in self.list_toolsets()}
+        modern = "AssetToolset" in names
+        toolset = "AssetToolset" if modern else "AssetTools"
+        exists = unwrap_result(self.call_resolved_tool(toolset, "Exists" if modern else "exists", {"path": package}))
+        if not isinstance(exists, bool):
+            raise McpError(f"{toolset} existence query for {package!r} returned a non-boolean: {exists!r}")
+        if not exists:
             return None
+        value = unwrap_result(self.call_resolved_tool(toolset, "IsDirty" if modern else "is_dirty",
+                                                    {"assetPath" if modern else "asset_path": package}))
+        if not isinstance(value, bool):
+            raise McpError(f"{toolset} dirty query for {package!r} returned a non-boolean: {value!r}")
+        return value
 
     def editor_owner(self) -> dict[str, Any]:
         if self._owner is None:

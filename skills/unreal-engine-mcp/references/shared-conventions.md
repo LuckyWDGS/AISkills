@@ -14,8 +14,10 @@ domain-specific details.
 - `python skills/unreal-engine-mcp/scripts/run_offline_tests.py` runs all five
   offline suites with non-loopback networking blocked; CI runs it on Ubuntu and
   Windows with Python 3.10 and 3.12.
-- A UE 5.8+ editor with Epic's `ModelContextProtocol` plugin; Python Remote
-  Execution enabled in the target project for MCP-gap operations.
+- A UE 5.8+ editor with Epic's `ModelContextProtocol` plugin and the required
+  official domain plugins. UE 5.9's `PythonScriptingTools` runs public Python
+  through MCP; Python Remote Execution is needed only for a verified remaining
+  transport gap.
 
 ## Editor connection
 
@@ -23,11 +25,13 @@ domain-specific details.
   maximize or resize UE windows, send console keystrokes, or drive the editor
   UI unless the user explicitly asks for that UI operation. Never fall back to
   UI automation after a failure.
-- Route each operation through Epic's built-in MCP first; for a verified MCP
-  gap use stock `unreal.*` APIs over
-  [Epic Python Remote Execution](official-python-remote.md) for that one
-  operation. Record the engine build, missing operation, inspected live tools,
-  chosen public API and readback; return to MCP for the next covered operation.
+- Route each operation through Epic's domain MCP tools first. On 5.9, compose
+  them or reach a verified public-API gap with `PythonScriptingTools` through
+  MCP, after reading `read_me` and looking up symbols. Use stock `unreal.*`
+  APIs over [Epic Python Remote Execution](official-python-remote.md) only when
+  the target's MCP route, including its Python executor, does not cover the
+  operation. Record the engine build, inspected live tools, public API and
+  readback; return to the domain tool for the next covered operation.
   See [SKILL.md](../SKILL.md#transport-routing).
 - Official API provenance and background operation are separate checks. MCP
   `open_sequence`, `OpenEditorForAsset`, camera/curve editors and legacy capture

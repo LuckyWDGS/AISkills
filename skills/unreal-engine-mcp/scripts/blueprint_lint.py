@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Read-only delivery lint for an authored Blueprint: layout, Chinese annotations, debug leftovers, logging.
 
-It reads the graph through inspect_blueprint.py (Epic MCP), comment frames through Epic's
-public BlueprintGraphEditor API over Python Remote Execution, and variable categories through
-BlueprintTools. Nothing is edited, compiled or saved.
+It reads the graph, comment frames and variable categories through inspect_blueprint.py's
+native Epic MCP capture on UE 5.9. The UE 5.8 path reads comment frames through Epic's public
+BlueprintGraphEditor API over Python Remote Execution and categories through BlueprintTools.
+Nothing is edited, compiled or saved.
 
     python scripts/blueprint_lint.py /Game/Gameplay/BP_Throwable --out <dir>
     python scripts/blueprint_lint.py /Game/Gameplay/BP_Throwable --inspect-dir <existing inspect output> --no-comments
@@ -352,11 +353,15 @@ def read_comments(asset: str, project: str | None) -> list[dict[str, Any]]:
     return rows
 
 
-def read_categories(asset: str, variables: list[str], project: str | None = None) -> dict[str, str]:
+def read_categories(asset: str, variables: list[str], project: str | None = None,
+                    *, url: str | None = None) -> dict[str, str]:
     from ue_mcp import unwrap_result
     from ue_mcp.skill_api import connect
 
-    client = connect(project=project)
+    options = {"project": project}
+    if url is not None:
+        options["url"] = url
+    client = connect(**options)
     try:
         blueprint = {"refPath": asset if "." in asset.rsplit("/", 1)[-1] else f"{asset}.{asset.rsplit('/', 1)[-1]}"}
         return {name: str(unwrap_result(client.call_resolved_tool("BlueprintTools", "get_variable_category",
@@ -364,6 +369,24 @@ def read_categories(asset: str, variables: list[str], project: str | None = None
                 for name in variables}
     finally:
         client.close()
+
+
+def captured_annotations(snapshot: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, str]] | None:
+    """Native captures carry their read-only annotation evidence; never silently fall back."""
+    contract = snapshot.get("source_contract") or {}
+    if contract.get("blueprint_toolset") != "BlueprintToolset":
+        return None
+    comments, categories = snapshot.get("annotations"), snapshot.get("categories")
+    if not isinstance(comments, list) or any(
+            not isinstance(row, dict) or not isinstance(row.get("graph"), str)
+            or not isinstance(row.get("text"), str) or not isinstance(row.get("members"), list)
+            or any(not isinstance(name, str) for name in row["members"]) for row in comments):
+        raise ValueError("Native capture lacks valid comment annotation evidence; recapture the Blueprint")
+    if (not isinstance(categories, dict) or any(not isinstance(name, str) or not isinstance(value, str)
+                                              for name, value in categories.items())
+            or set(categories) != set(snapshot.get("variables") or [])):
+        raise ValueError("Native capture lacks complete variable category evidence; recapture the Blueprint")
+    return comments, categories
 
 
 def render_markdown(report: dict[str, Any]) -> str:
@@ -382,6 +405,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--inspect-dir", type=Path, help="Reuse an inspect_blueprint.py output instead of capturing")
     parser.add_argument("--no-comments", action="store_true", help="Skip the comment-frame and category checks")
     parser.add_argument("--project", default=os.environ.get("UE_MCP_PROJECT"))
+    parser.add_argument("--url", default=os.environ.get("UNREAL_MCP_URL") or None,
+                        help="Epic MCP endpoint (env UNREAL_MCP_URL); forwarded to inspection and legacy category reads")
     parser.add_argument("--strict", action="store_true", help="Exit 1 when any warning remains")
     args = parser.parse_args(argv)
     inspect_dir = args.inspect_dir or args.out / "inspect"
@@ -389,6 +414,8 @@ def main(argv: list[str] | None = None) -> int:
         command = [sys.executable, str(_HERE / "inspect_blueprint.py"), args.blueprint, "--out", str(inspect_dir)]
         if args.project:
             command += ["--expect-project", args.project]
+        if args.url:
+            command += ["--url", args.url]
         proc = subprocess.run(command,
                               capture_output=True, text=True, encoding="utf-8", errors="replace")
         if proc.returncode:
@@ -408,8 +435,17 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     comments = categories = None
     if not args.no_comments:
-        comments = read_comments(args.blueprint, args.project)
-        categories = read_categories(args.blueprint, list(snapshot.get("variables") or []), args.project)
+        try:
+            captured = captured_annotations(snapshot)
+        except (ValueError, TypeError, AttributeError) as exc:
+            print(f"Invalid inspection evidence: {exc}", file=sys.stderr)
+            return 2
+        if captured is not None:
+            comments, categories = captured
+        else:
+            comments = read_comments(args.blueprint, args.project)
+            options = {"url": args.url} if args.url else {}
+            categories = read_categories(args.blueprint, list(snapshot.get("variables") or []), args.project, **options)
     report = lint(snapshot, comments=comments, categories=categories)
     args.out.mkdir(parents=True, exist_ok=True)
     if comments is not None:

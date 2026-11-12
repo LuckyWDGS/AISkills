@@ -30,11 +30,34 @@ COVERAGE = (
 READ_CALLS = {
     ("EditorAppToolset", "IsPIERunning"),
     ("AssetTools", "is_dirty"),
+    ("AssetToolset", "IsDirty"),
     *(('BlueprintTools', name) for name in (
         "get_parent", "list_variables", "list_event_dispatchers", "list_graphs",
         "find_nodes", "get_node_infos",
     )),
+    *(('BlueprintToolset', name) for name in (
+        "GetParent", "ListVariables", "ListEventDispatchers", "ListGraphs",
+        "FindNodes", "GetNodeInfos", "ListCommentBoxes", "GetCommentBoxText",
+        "GetNodesInCommentBox", "GetVariableCategory",
+    )),
 }
+
+
+def normalize_native_node(value: Any) -> Any:
+    """Adapt native response fields for reports only; never use these IDs for writes."""
+    fields = {"typeId": "type_id", "inputPins": "input_pins", "outputPins": "output_pins",
+              "pinId": "pin_id", "connectedPins": "connected_pins", "indexId": "index_id"}
+    if isinstance(value, list):
+        return [normalize_native_node(item) for item in value]
+    if isinstance(value, dict):
+        result = {}
+        for key, item in value.items():
+            target = fields.get(key, key)
+            if target in result:
+                raise McpError(f"Conflicting native report fields: {key!r} maps to {target!r}")
+            result[target] = normalize_native_node(item)
+        return result
+    return value
 
 
 def save_json(path: Path, value: Any) -> None:
@@ -175,6 +198,18 @@ def analyze_snapshot(snapshot: dict, exec_types: set[str] | None = None) -> dict
 class ReadOnlyCapture:
     def __init__(self, client: UnrealMcpClient, out: Path):
         self.client, self.out, self.calls = client, out, []
+        self.native = False
+
+    def discover(self) -> tuple[str, str, str]:
+        """Select the live toolset family before requesting its schemas."""
+        inventory = getattr(self.client, "list_toolsets", None)
+        if callable(inventory):
+            names = {item["name"].rsplit(".", 1)[-1] for item in inventory()}
+            self.native = "BlueprintToolset" in names
+            if self.native and "AssetToolset" not in names:
+                raise McpError("Native BlueprintToolset requires AssetToolset for the dirty-state guard")
+        return ("EditorAppToolset", "AssetToolset", "BlueprintToolset") if self.native else (
+            "EditorAppToolset", "AssetTools", "BlueprintTools")
 
     def read(self, toolset: str, tool: str, arguments: dict) -> Any:
         if (toolset, tool) not in READ_CALLS:
@@ -202,12 +237,15 @@ class ReadOnlyCapture:
 
     def dirty(self, package: str) -> bool:
         self.outside_pie()
-        value = self.read("AssetTools", "is_dirty", {"asset_path": package})
+        value = (self.read("AssetToolset", "IsDirty", {"assetPath": package}) if self.native else
+                 self.read("AssetTools", "is_dirty", {"asset_path": package}))
         if type(value) is not bool:
             raise McpError("is_dirty did not return a boolean")
         return value
 
     def snapshot(self, bp: dict, batch_size: int) -> dict:
+        if self.native:
+            return self.native_snapshot(bp, batch_size)
         result = {"blueprint": bp, "graphs": []}
         for name, field in (("get_parent", "parent"), ("list_variables", "variables"),
                             ("list_event_dispatchers", "event_dispatchers")):
@@ -227,6 +265,59 @@ class ReadOnlyCapture:
                     raise McpError("get_node_infos did not return a list")
                 nodes.extend(batch)
             result["graphs"].append({"graph": graph, "node_refs": refs, "nodes": nodes})
+        return result
+
+    def native_snapshot(self, bp: dict, batch_size: int) -> dict:
+        result = {"blueprint": bp, "graphs": [], "annotations": [], "categories": {},
+                  "source_contract": {
+                      "blueprint_toolset": "BlueprintToolset", "asset_toolset": "AssetToolset",
+                      "node_fields": "native camelCase normalized to snake_case for reports only",
+                      "pin_ids": "report only; use the current editor schema for any future writes",
+                      "variable_scope": "owned member variables; excludes inherited and local variables",
+                      "annotation_membership": "native comment cache; an empty list is unknown coverage",
+                  }}
+        for name, field in (("GetParent", "parent"), ("ListVariables", "variable_infos"),
+                            ("ListEventDispatchers", "event_dispatchers")):
+            result[field] = self.read("BlueprintToolset", name, {"blueprint": bp})
+        infos = result["variable_infos"]
+        if not isinstance(infos, list) or any(
+                not isinstance(info, dict) or not isinstance(info.get("name"), str) for info in infos):
+            raise McpError("ListVariables did not return native BlueprintVariableInfo entries")
+        result["variables"] = [info["name"] for info in infos]
+        for name in result["variables"]:
+            category = self.read("BlueprintToolset", "GetVariableCategory", {"blueprint": bp, "variableName": name})
+            if not isinstance(category, str):
+                raise McpError("GetVariableCategory did not return a string")
+            result["categories"][name] = category
+        graphs = self.read("BlueprintToolset", "ListGraphs", {"blueprint": bp})
+        if not isinstance(graphs, list):
+            raise McpError("ListGraphs did not return a list")
+        for graph in graphs:
+            path = ref_path(graph)
+            refs = self.read("BlueprintToolset", "FindNodes", {"graph": graph, "title": ""})
+            if not isinstance(refs, list):
+                raise McpError("FindNodes did not return a list")
+            nodes = []
+            for start in range(0, len(refs), batch_size):
+                batch = self.read("BlueprintToolset", "GetNodeInfos", {"nodes": refs[start:start + batch_size]})
+                if not isinstance(batch, list):
+                    raise McpError("GetNodeInfos did not return a list")
+                nodes.extend(normalize_native_node(batch))
+            result["graphs"].append({"graph": graph, "node_refs": refs, "nodes": nodes})
+            comments = self.read("BlueprintToolset", "ListCommentBoxes", {"graph": graph})
+            if not isinstance(comments, list):
+                raise McpError("ListCommentBoxes did not return a list")
+            for comment in comments:
+                ref_path(comment)
+                text = self.read("BlueprintToolset", "GetCommentBoxText", {"commentBox": comment})
+                members = self.read("BlueprintToolset", "GetNodesInCommentBox", {"commentBox": comment})
+                if not isinstance(text, str) or not isinstance(members, list):
+                    raise McpError("Native comment text or members have an unexpected schema")
+                result["annotations"].append({
+                    "graph": path.rsplit(":", 1)[-1], "comment": comment, "text": text,
+                    "members": [ref_path(member).rsplit(".", 1)[-1] for member in members],
+                    "member_refs": members, "membership_source": "native_cache" if members else "unavailable",
+                })
         return result
 
 
@@ -264,6 +355,10 @@ def write_outputs(out: Path, result: dict, analysis: dict | None) -> None:
              f"Capture passed: **{result['passed']}**", "", COVERAGE, "",
              f"Dirty before/after: {result.get('dirty_before')} / {result.get('dirty_after')}",
              f"Snapshot unchanged on reread: {result.get('snapshot_unchanged', 'not checked')}", ""]
+    if result.get("source_contract"):
+        contract = result["source_contract"]
+        lines += [f"Blueprint toolset: `{contract['blueprint_toolset']}`", "",
+                  "Native camelCase fields are normalized for this report. Report pin IDs are not editor write arguments.", ""]
     if analysis:
         lines += ["| Graph | Nodes | Pins | Wires | Exec | Data | Unknown |",
                   "|---|---:|---:|---:|---:|---:|---:|"]
@@ -296,11 +391,13 @@ def capture(client: UnrealMcpClient, blueprint: str, out: Path, *, batch_size: i
     try:
         result["server"] = client.open().initialize_result or {}
         schemas = {}
-        for name in ("EditorAppToolset", "AssetTools", "BlueprintTools"):
+        for name in reader.discover():
             schemas[name] = client.describe_toolset(name)
             save_json(out / "schemas.json", schemas)
         result["dirty_before"] = reader.dirty(package)
         snapshot = reader.snapshot({"refPath": obj}, batch_size)
+        if "source_contract" in snapshot:
+            result["source_contract"] = snapshot["source_contract"]
         save_json(out / "snapshot.json", snapshot)
         analysis = analyze_snapshot(snapshot, exec_types)
         if verify_snapshot:
@@ -331,7 +428,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("blueprint", help="Absolute Blueprint package or object path")
     parser.add_argument("--out", required=True, type=Path, help="New or empty local output directory")
-    parser.add_argument("--url", default=DEFAULT_URL)
+    parser.add_argument("--url", default=os.environ.get("UNREAL_MCP_URL") or DEFAULT_URL)
     parser.add_argument("--protocol", default=DEFAULT_PROTOCOL)
     parser.add_argument("--timeout", type=float, default=30)
     parser.add_argument("--batch-size", type=int, default=100)
