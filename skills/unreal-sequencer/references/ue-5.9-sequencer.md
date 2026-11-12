@@ -1,14 +1,15 @@
 # Sequencer in UE 5.9 Preview
 
-Live checked on 5.9.0 Preview, CL 60351404. These are background asset-editing
-results from an isolated test project; no timeline was opened and no PIE,
-gameplay camera, event or Movie Render Queue acceptance test was run.
+Live checked on 5.9.0 Preview, CL 60351404. This page records background
+asset authoring and API discovery in an isolated test project. The camera
+helper's checks do not open a timeline or evaluate a game world; runtime and
+render acceptance require their own evidence.
 
 The second pass added read-only rig hierarchy, native reference keys, four
 Sequence Validator rules, and official Python MRQ queue / MRG topology reads.
 Read the shared [audio / media / rig / MRQ reference](../../unreal-engine-mcp/references/ue-5.9-audio-media-tools.md)
 and [validator boundaries](../../unreal-engine-mcp/references/ue-5.9-dataflow-data-tools.md)
-for those operations. No rig keying, playback or rendering was validated.
+for those operations. This pass did not validate rig keying or rendering.
 
 ## Discover the new owners
 
@@ -22,7 +23,8 @@ Discover these live toolsets and describe each called tool:
 | Sections on an explicit track | `MovieSceneTrackExtensions` |
 | Numeric channel/key identity, key values and curve evaluation | `MovieSceneSectionExtensions` |
 | Binding tracks and names | `MovieSceneBindingExtensions` |
-| Camera-cut binding | `MovieSceneSectionExtensions.SetCameraCutBinding` (schema found; not tested in this pass) |
+| Tagged deferred camera binding | `MovieSceneSequenceExtensions.AddEmptyBinding`, `MovieSceneBindingTagExtensions.TagBinding`, `MovieSceneSequenceExtensions.FindBindingsByTag` |
+| Camera-cut binding | `MovieSceneSectionExtensions.SetCameraCutBinding` (authored and read back in the camera pass) |
 | Active timeline, playback and UI | `LevelSequenceEditorSubsystem`; many methods still require an open Sequencer |
 | Control Rig | Discover `ControlRigSequencerEditorLibrary` and `ControlRigTools`; presence does not validate a particular rig operation |
 
@@ -58,6 +60,192 @@ frames; use the discovered `timeUnit` when tick-resolution frames are intended.
 Curve evaluation proves authored curve data. It does not prove runtime fades,
 the active game camera, spawned actors or cleanup after Stop/Skip/Abort.
 
+## Native camera helper: no open timeline required
+
+Use `scripts/sequence_native_camera.py` for a **new** camera sequence. It does
+not replace existing assets, create a world camera, change lens/focus settings,
+open a timeline or evaluate a world. It discovers all required tools before
+creation, checks a freshly initialized 5.9 identity and absolute project guard,
+and refuses active/unknown PIE or an already open timeline.
+
+Default invocation validates a JSON plan offline:
+
+```powershell
+python scripts/sequence_native_camera.py work/intro-plan.json --out work/intro-dry-run.json
+```
+
+After setting the intended absolute `UE_MCP_PROJECT`, isolated
+`UE_MCP_CACHE_DIR` and `UNREAL_MCP_URL`, add `--execute --save`. The output
+includes identity, native calls, created references, save state and partial
+errors. A failed/uncertain write is never replayed automatically.
+`--state-dir` can select the isolated cache/session directory; when neither
+it nor `UE_MCP_CACHE_DIR` is set, the helper uses `.ue-mcp-native-camera`
+beside its output report. It refreshes schemas after fresh initialization.
+
+```json
+{
+  "sequence": "/Game/Demo/Cinematics/LS_Intro",
+  "module_id": "Demo.Intro.v1",
+  "description_zh": "开场镜头；运行前绑定真实相机，退出恢复玩法状态。",
+  "binding_name": "IntroCamera",
+  "binding_tag": "Demo.IntroCamera",
+  "display_rate": [30, 1],
+  "playback": [0, 120],
+  "camera_keys": [
+    {"frame": 0, "location": [-650, 1800, 650], "look_at": [1000, 0, 250]},
+    {"frame": 119, "location": [0, 1100, 340], "look_at": [200, 0, 160]}
+  ],
+  "fade_keys": [
+    {"frame": 0, "value": 1},
+    {"frame": 15, "value": 0},
+    {"frame": 119, "value": 0}
+  ]
+}
+```
+
+The helper writes complete transform defaults (including Scale and Weight),
+six Linear transform curves, a full-range camera cut, optional Fade, binding
+tag, Chinese metadata and RestoreState on every section. `look_at` computes
+the authored Euler rotation from each pose; it is not a live tracking
+constraint. Yaw is unwrapped along the shortest interval between poses.
+Ranges are half-open and poses include both the first and last visible frame.
+
+`AddEmptyBinding` is the verified alternative to the failed background
+spawnable call. Reject a zero GUID or null/foreign sequence before adding
+dependent tracks. The empty possessable intentionally resolves to no actor
+until the playback owner binds it. `SetCameraCutBinding` accepts the returned
+binding proxy. For readback, discover the cut's camera-binding property via
+ObjectToolset, then compare the complete resulting binding identity.
+
+The root ID returned by `GetBindingID` used `sequenceId=0,
+resolveParentIndex=0`; `FindBindingsByTag` returned the same nonzero GUID and
+sequence ID with `resolveParentIndex=-1`. These are equivalent at the root.
+`same_root_binding()` recognizes only this narrow equivalence; it rejects
+nested IDs and preserves all returned fields passed to subsequent APIs.
+
+The StarHop Intro and a separate native-camera contract fixture were saved
+clean. Each has one tagged binding, 18 transform keys, three Fade keys,
+120-frame Transform/CameraCut/Fade sections and RestoreState. Readback checked
+all 720 transform and 120 Fade samples against the piecewise Linear plan,
+including between-key values. The active timeline stayed null. This is
+structure/curve/save coverage, separate from the demo's gameplay acceptance.
+
+## Runtime camera ownership
+
+Live symbol discovery confirmed these public APIs:
+
+```python
+player, actor = unreal.LevelSequencePlayer.create_level_sequence_player(
+    world_context_object, sequence, playback_settings)
+actor.set_binding_by_tag("Demo.IntroCamera", [camera_actor], False)
+ids = actor.find_named_bindings("Demo.IntroCamera")
+bound_objects = player.get_bound_objects(ids[0])
+player.set_completion_mode_override(
+    unreal.MovieSceneCompletionModeOverride.FORCE_RESTORE_STATE)
+```
+
+Look up their current symbols before use. Create the player in the actual
+gameplay world, retain player and actor references, bind the real camera and
+verify the bound objects before Play. Configure completion override before
+Play. `LevelSequenceActor.set_binding_by_tag` affects that actor's playback
+binding overrides; it does not rewrite the sequence asset or another player.
+
+For a Blueprint handler on a function graph, the 5.9 DSL's `|CreateDelegate`
+with `:!event FunctionName` wraps the function; `(delegate EventName)` only
+references a same-graph custom event. Delegate verbs accept the external
+target through the ordinary `:self` pin, for example:
+
+```lisp
+(add `MovieSceneSequencePlayer.OnFinished`
+  (`|CreateDelegate` :!event `FinishIntro`) :self (`self.IntroPlayer`))
+```
+
+This syntax is supported by installed DSL source/documentation; compile and
+inspect the actual graph on the target asset before treating the integration
+as validated. Removal uses the same dispatcher, player and handler identity.
+
+OnFinished is the natural-completion path; an explicit Stop does not fire it.
+Route natural finish, OnStop, Skip and gameplay abort through an idempotent
+routine while the owned player's playback state is usable. RestoreState
+handles sequenced properties; restore the original ViewTarget, input/movement
+state and other gameplay side effects explicitly. `go_to_end_and_stop`
+respects the sections' When Finished policy.
+
+Treat owner EndPlay and world/process teardown separately. On this build,
+`ALevelSequenceActor::EndPlay` stops and then tears down its player; another
+actor's EndPlay must not assume the same player's internal state survives
+because `IsValid(UObject)` is true. In StarHop, the player EndPlay now removes
+only its own delegates, input mapping and HUD; normal gameplay exits keep
+their restoration. The scope-only change compiled/saved and passed 13 PIE
+lifecycle assertions. The rebuilt Development package subsequently returned 0
+for exit during Intro (1 second), after natural completion (12 seconds) and
+through the root launcher (5 seconds). Packaged full gameplay/restart was not
+exercised. A separate CSV/screenshot instrumented run returned 777003 after
+clean game-log shutdown; keep that Preview limitation in the
+[core audit](../../unreal-engine-mcp/references/ue-5.9-preview-audit.md).
+Read the [teardown observation](runtime-acceptance.md#ue-59-teardown-observation)
+for the crash, ownership boundary and independent shutdown cases. This does
+not forbid an owner from stopping/restoring its player before tearing it down.
+
+## Control Rig: explicit sequence does not imply background operation
+
+The live official `SequencerControlRigSkill` and installed implementation agree:
+`FindOrCreateControlRigTrackFromReference` can activate Animation Mode. Its
+creation path resolves the bound skeletal mesh through a shared Sequencer
+when one exists, initializes/evaluates the rig, and activates ControlRig edit
+mode outside a commandlet. Do not call it as a UI-free fallback.
+
+The official contract also requires a focused sequence for `GetLocal*`, for
+setters with `bSetKey=true`, and for world-transform setters and space tools.
+Selection, mirror, zero, tween and blend operate on Animation Mode/current
+selection. Async variants defer work across editor ticks; they do not remove
+these focus/selection requirements or make cancellation rollback an applied edit.
+
+Discover rigs with `MakeControlRigReference`, inspect the exact control types,
+and distinguish hierarchy reads, typed value writes, key authoring and an
+evaluated skeletal pose. Layered tracks and animation import/bake require
+Backwards Solve; FK Control Rig supplies it. This pass only read hierarchy
+and discovered APIs; no typed key, solve or playback result is claimed.
+
+## MRQ: own the render queue without replacing the user's queue
+
+Live symbol lookup confirmed an API beyond the active-queue examples in the
+official Python skill:
+
+```python
+subsystem.render_queue_instance_with_executor_instance(temporary_queue, executor)
+```
+
+`render_queue_instance_with_executor(queue, executor_type)` is also reflected.
+Construct a separate transient `MoviePipelineQueue`, allocate only its own
+jobs, and explicitly configure map, sequence, output, frame range, samples,
+warm-up and render passes. Snapshot the subsystem's active queue, jobs, origin
+and dirty state before and after; do not clear, copy into or reload that queue
+merely to start an independent job.
+
+Retain executor/queue/callback references in a persistent Python module: each
+`execute_python` call has a fresh namespace. Register finished and error
+callbacks before dispatch. Use short later status calls, a unique output
+directory, completion/error results and decoded expected-size frames. File
+growth, status progress or `is_rendering=false` alone does not establish success.
+`MoviePipelinePIEExecutor` launches PIE, so coordinate its lifecycle with any
+other editor/gameplay work. Only cancel the executor owned by the current run.
+
+An empty camera binding requires additional MRQ integration. The installed
+classic `UMoviePipeline::InitializeLevelSequenceActor` implementation searches
+the render world for actors using the target sequence, stops matching players,
+and reuses a match or creates an actor. It then enforces playback settings and
+stops the selected player again. This can interact with gameplay OnStop cleanup;
+do not assume a distinct player or that gameplay overrides survive unchanged.
+This source finding is not a claim about every MRG path.
+
+Use a map-resolving possessable in a dedicated render sequence, or verify an
+explicit render-player binding route. The
+[5.9 render-binding reference](ue-5.9-mrq-bindings.md) gives the exact discovered
+native/Python route and migration checks. Queue rendering and binding migration
+were not executed in this pass. Do not advertise a production-render helper
+based solely on symbol discovery.
+
 ## Background spawnable gap remains
 
 On this build, `LevelSequenceEditorSubsystem.AddSpawnableFromClass` with an
@@ -76,11 +264,11 @@ was not broadened by this test.
 
 ## Existing helper scope
 
-The bundled plan builder, inspector, sampler and render helpers retain their
-5.8 tool contracts unless individually ported and exercised. The shared transport's
-5.9 discovery support does not make every high-level helper compatible. For a
-5.9 task use the native explicit-asset route above and the official Python toolset
-for verified gaps. Keep the existing UI authorization gates in place.
+The legacy plan builder, inspector, sampler and render helpers retain their
+5.8 contracts unless individually ported and exercised. The new native camera
+helper is the create-only 5.9 path described above. Shared transport support
+does not make every high-level helper compatible. Use current native schemas
+and official Python for verified gaps; retain existing UI authorization gates.
 
 No 5.8 editor regression was performed by this 5.9 pass. Save/compile, curve data,
 PIE runtime and final rendered image acceptance are separate results.

@@ -1,6 +1,6 @@
 ---
 name: unreal-engine-mcp
-description: Control Unreal Engine 5.8/5.9 through Epic MCP. Inspect and edit Blueprints, StateTree, PCG, actors, assets and editor data; discover live schemas, compile and verify scoped changes. UE 5.9 uses native toolsets and official async Python over MCP. Shared client for material, Niagara, Sequencer and flipbook skills.
+description: Build and debug Unreal Engine 5.8/5.9 games through Epic MCP. Author Blueprints, characters, Behavior Trees, animation, input, UMG, levels and gameplay; connect material, Niagara and Sequencer skills for complete demos. Discover live schemas, compile, save and verify runtime behavior with native tools and official Python.
 ---
 
 # Unreal Engine MCP
@@ -155,6 +155,9 @@ Annotation-only work does not justify PIE or whole-graph rearrangement.
 
 | Work | Read |
 |---|---|
+| 5.9 complete small game, input/HUD/audio/interaction/lifecycle and package workflow | [Game production](references/game-production.md) |
+| 5.9 character AI, Behavior Tree / Blackboard / tasks, animation and runtime observability | [Gameplay AI / animation](references/gameplay-ai-animation.md) |
+| 5.9 Canvas, AI animation, Fab/Forge, Lumen/OIT/wind and Web target evidence/dependencies | [Production feature matrix](references/ue-5.9-production-feature-matrix.md) |
 | 5.9 registered capability overview, measured improvements and remaining gaps | [5.9 audit](references/ue-5.9-preview-audit.md) |
 | What changed from 5.8 skills, callable domains lacking helpers and evidence levels | [Tool coverage](references/ue-5.9-tool-coverage.md) |
 | 5.9 Blueprint, native metadata, revision edits and async MCP scripting | [Blueprint / Python](references/ue-5.9-blueprint-python.md) |

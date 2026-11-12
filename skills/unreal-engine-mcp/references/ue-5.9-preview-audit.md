@@ -36,8 +36,10 @@ dirty 查询先确认存在；查询错误不再当作“不存在/已保存”�
 
 ## 已验证的控制增强
 
-写入限于测试候选目录。未打开/聚焦编辑器或 timeline，未移动用户相机，未启动
-PIE。结构写入、编译、编辑器求值、图像检查和运行时行为分别验收。
+以下表格是第一轮审计的历史结果：当时写入限于测试候选目录，未启动 PIE。
+后续小游戏阶段的运行结果单列在下一节，不能用来填补表内其他域的未测部分。
+全程未打开/聚焦资产编辑器或 timeline、未移动用户编辑相机。
+结构写入、编译、编辑器求值、图像检查和运行时行为分别验收。
 
 | 领域 | 实际验证 | 实用改进与边界 |
 |---|---|---|
@@ -56,6 +58,52 @@ PIE。结构写入、编译、编辑器求值、图像检查和运行时行为�
 临时 PCG Actor 在 finally 精确移除；两次测试前后 actor 集合、选择及 dirty 包集合
 一致。固定测试资产按指定包保存，没有 Save All 或清除用户 dirty 标记。
 
+## 第三阶段：完整平台小游戏的运行验证
+
+在独立新地图制作了原创 2.5D 平台 Demo，正式玩法由 Blueprint、
+CharacterMovement、Enhanced Input、BT/BB、AnimBlueprint、UMG 与 Sequencer
+执行；编辑器 Python 用于作者和测试，没有充当游戏 tick。
+
+| 模块 | 本阶段实际结果 | 仍需区分的边界 |
+|---|---|---|
+| 角色与输入 | 平面移动、按键正反向、Space 起跳、双跳/第三次拒绝与落地重置；独立 action 与 key smoke | action 注入绕过 IMC；未测全部手柄/设备 |
+| AI 与动画 | 两个独立 Controller/BB；BT 持续任务、位置/速度/方向、tick/turn 与动画变量采样；两只均转向 | 一只曾被砖块挡住，修实例巡逻范围后复测；不等于 NavMesh/EQS/任意 ABP 作者通过 |
+| 交互与规则 | 一次金币奖励、接触扣命、无敌期间不重复、踩踏反弹/击败；延迟后敌人和 Controller 数量减少 | 边界 fixture 使用传送，和完整输入通关分列；未逐一注入所有失败引用 |
+| HUD 与状态 | 真实 Widget、金币/生命/提示/进度；暂停冻结游戏时间；检查点跌落复活、胜败门禁、整局重开 | 键盘 HUD，未验 CommonUI/MVVM、鼠标菜单或全部 DPI |
+| Sequencer | 4 秒 CameraCut/Transform Intro、真实运行绑定；自然结束、Enter 跳过、Stop、暂停中重开均恢复 Pawn 视角/移动 | CameraCut 实际画面已查看；Fade 曲线不当作屏幕 Fade 单独视觉通过；未做 MRQ |
+| 材质与 Niagara | 参数材质族、世界高度背景；金币/胜利 burst 的实例激活和自动清理；实际游戏截图/录像 | 普通不透明材质/CPU 粒子不证明 World Cache、AVBOIT 或 GPU VFX；未测平台帧预算 |
+| 音频与演示 | 5 种原创短音效导入/引用；真实主混音 WAV 非零，和 viewport 视频封装为有声演示 | viewport MP4 本身无音轨；首次后台失焦录到静音，临时忽略 app volume 后成功并恢复原值；未逐一试听全部事件/空间化 |
+| 完整通关 | 最终从出生到终点仅通过正式 action 输入，保留 3 命、7 金币，Phase=Won 后自然落地；286 帧、15 fps、0 掉帧录像已解码实看 | 保留失败输入轨迹；低帧率录屏不是游戏 FPS 测试 |
+| 生命周期与日志 | StopPIE 后检查本阶段日志范围，无新增 Blueprint Runtime Error / Accessed None / pending-kill 错误 | 早期定位错误和静音尝试保留，不能声称整个历史日志从未报错 |
+
+小游戏流程已进入 [完整游戏制作](game-production.md) 与
+[AI / 角色动画](gameplay-ai-animation.md)。Graph DSL 大型 Unicode 请求改用
+UTF-8 stdin，避免 Windows argv 长度限制。新增 create-only native camera helper
+保持未知完成状态不重试。玩家蓝图布局优化保留精确 node/pin/default/link 签名，
+编译/保存后一致；仍有长数据线及估算穿线/交叉提示，未称 lint 全绿。
+
+新增资产仅在独立 Demo root；测试结束保存自有包并恢复被 viewport PIE 沿用的
+编辑视角。稳定 5.8 文件/junction 和原有 Content 哈希另作隔离核验；本阶段没有
+UE 5.8 live 回归。Windows build/cook/package 与实际包启动另按交付记录验收，
+不能从上述 PIE 结果推导。
+
+第三阶段最终 Windows Development build/cook/stage/package/archive 成功，cook
+为 0 errors、22 warnings，警告来自未修改的原有蓝图 comment NodeGuid。初包曾在
+玩家 EndPlay 重复 RestoreState 时触发 MovieScene SharedPointer 断言；局部删除
+该 entry 的 Stop/Restore 调用，保留正常 Finish/Stop/Skip 的恢复与自身资源清理。
+8 个 sibling entries 的 canonical DSL（含位置）完全一致，重新编译保存 clean。
+另做 13 项 PIE 生命周期断言和新日志检查，通过后重新打包。
+
+新包过场中请求退出（1 秒）、自然完成后请求退出（12 秒）以及根启动器（5 秒）
+均实际自然退出、返回 0；这不扩展为 packaged 完整输入通关。纯输入通关证据仍来自
+PIE。首次冷启动曾在 PSO 创建收尾耗时超过 45 秒的测试 deadline，随后自行退出；
+该次未取得退出码，不计通过，也未强杀。
+
+额外实测原生 `Agent.Capture / Agent.PerfCapture / Agent.WaitForAsyncWork`：独立包
+导出 960×540 图、环境 JSON、60 帧/2 秒 frame/game/render/GPU 分布，返回 0。
+该截图不含 UMG，且采集会临时冻结世界；短时、限帧样本不代表整关帧预算。路线及
+状态副作用见 [完整游戏制作](game-production.md)。
+
 ## 已确认问题与未测部分
 
 - **后台 Sequencer spawnable 仍失败。** 显式 sequence 的 AddSpawnableFromClass
@@ -70,10 +118,15 @@ PIE。结构写入、编译、编辑器求值、图像检查和运行时行为�
 - **Rewind 仅 session 查询通过。** inactive / duration=0，无真实录制，故事件、
   属性、对象及 trace 读取未测。
 - **Knowledge bases 为空。** 注册 schema 不代表已有知识库；未执行条目查询/写入。
+- **独立进程采集需检查真实退出码。** 一次额外 CSV + 延迟 HighResShot 测试在
+  游戏日志正常收尾后返回 777003；本安装源码将其定义为 crash-reporting thread
+  自身异常。普通 1/12 秒退出、根启动器与 Agent 采集均返回 0，未复现该码；
+  尚不能据此断定 CSV 是原因。保留失败记录，未改引擎或关闭 crash handler 掩盖。
 - 第二轮补了 Geometry transient box、CurveAtlas、枚举/结构体和 Dataflow 候选
   写入，以及 MetaSound/Media/NavMesh/UI/Rig 等代表读取，见下节。Input 应用、
   MetaSound 作者、TextureGraph 作者、MRQ 渲染、打包目标、真实 runtime 与
-  UE 5.8 live 回归仍未验收。
+  UE 5.8 live 回归在前两轮结束时仍未验收；第三阶段的具体 gameplay 结果见上节，
+  不扩展为其他域或版本的通过结论。
 
 ## 第二轮扩展与“尚未接入”的定义
 
@@ -116,6 +169,9 @@ PIE。结构写入、编译、编辑器求值、图像检查和运行时行为�
 
 按需读取：
 
+- [完整小游戏制作](game-production.md)
+- [角色 AI、行为树与动画](gameplay-ai-animation.md)
+- [Canvas、生成动画、渲染与 Web 功能矩阵](ue-5.9-production-feature-matrix.md)
 - [Blueprint / 官方 Python](ue-5.9-blueprint-python.md)
 - [StateTree / PCG](ue-5.9-statetree-pcg.md)
 - [UMG / SceneCapture / profiling / files](ue-5.9-editor-tools.md)

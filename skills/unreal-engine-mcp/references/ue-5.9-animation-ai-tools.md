@@ -1,8 +1,9 @@
 # UE 5.9：动画、AI、导航、输入与 UI 诊断
 
 在 5.9.0 Preview / CL 60351404 的独立工程完成第二轮只读检查，比较安装为
-5.8.4 / CL 58902052。本页说明目标构建实际注册的 MCP 合同、代表读取结果和
-尚未验证的工作流。没有启动 PIE、应用输入、构建导航、启动日志记录或写资产。
+5.8.4 / CL 58902052。随后在独立平台 Demo 中补验 BT / BB / Task / Character
+作者与 ABP 副本编译保存。本页分别记录原只读检查和后续作者证据；只读轮没有
+启动 PIE、应用输入、构建导航、启动日志记录或写资产。
 原始 schema、源码对照、项目身份和结果保存在忽略的 session 目录。
 
 ## 新增接入、迁移与延续能力
@@ -52,7 +53,8 @@ pose 节点可派生自 UK2Node，状态机内的 state/entry/transition 节点�
 
 因此，扩展已有逻辑时先读取可见的 EventGraph、pose 和 rule graph；不要在空结果
 基础上重建或替换生产状态机。完整 state/conduit/transition 拓扑读取和作者操作
-仍须针对确切缺口查公开编辑器 API。本轮没有验证其写入、ABP 编译或运行时转换。
+仍须针对确切缺口查公开编辑器 API。只读轮没有验证其写入、ABP 编译或运行时
+转换；后续仅复制既有 ABP 并成功编译，未据此宣称状态机拓扑作者通过。
 
 通过官方 `get_symbol` 已找到 `AnimBlueprintFactory`、`AnimationLibrary`、
 `AnimGraphNode_StateMachine`、`AnimStateNode` 和 `AnimStateTransitionNode`。
@@ -72,7 +74,7 @@ Montage 的 Arms slot 与 animation segment。这些是已有资产读取能力�
 专用动画工具或播放验收；Notify、Montage sections 等字段若未被枚举，按实际
 公开 `AnimationLibrary` API 查证，不要猜属性名。
 
-## Behavior Tree / Blackboard / EQS：作者 schema 已到，资产验收未做
+## Behavior Tree / Blackboard / EQS：原生作者与证据范围
 
 两类 live schema 均已取回。BT 提供创建树和 Blackboard、root/composite/task/
 decorator/service 增删重排、Blackboard key 定义及节点 key selector；EQS 提供
@@ -83,11 +85,25 @@ BT 的对象层次需区分：`BehaviorTreeGraphNode` 是编辑器图节点，`G
 `GetAllowedBlackboardKeys(node, selectorPropertyName)`，并使用真实 selector
 属性名。EQS 同样区分 graph node 与 option/generator/test instance。
 
-本工程 `/Game` 和全部已挂载内容的类型搜索均未找到 BehaviorTree、BlackboardData
-或 EnvQuery。故本轮只确认**工具已注册、schema 可读、资产搜索为空**；没有调用
-这些域的资产读取/作者工具，也没有创建 fixture。BT 执行、Blackboard key 生效、
-EQS 评分/结果和 AI 行为均未通过验收。已有 5.8 inspection-only 描述应以当前
-schema 修正，但不能改写为“39 项已测试可用”。
+只读轮在 `/Game` 和全部挂载内容中没有找到 BehaviorTree、BlackboardData 或
+EnvQuery，当时仅确认注册、schema 与空搜索。后续平台 Demo 使用独立候选范围，
+实际完成以下作者路径，详见 [Gameplay AI 与动画](gameplay-ai-animation.md)：
+
+- 创建 Character、AIController、两个 BTTask 蓝图、BT、BB，独立复制 locomotion
+  ABP；五个 Blueprint/ABP 均以 `bWarningsAsErrors=true` 编译成功。
+- 创建 Vector/Float/Bool/Name/Int 五个 BB key，绑定 BT；读回 Root→Sequence→
+  初始化→持续任务的顺序，以及实际 task class 和 key names。
+- 保存全部七个候选包并确认 clean，逐个重载；读回角色默认值、Mesh/AnimClass、
+  Y 平面约束实际 normal、Pawn overlap 与 WorldStatic block。
+- 原生中文分类/提示、公共函数、模块注释和仅日志诊断可作者；DSL 布局经原生
+  坐标调整与前后逻辑签名比较。lint 仍有共享数据的长线/交叉提示，不能称全部通过。
+- `DebugLog(Message)` 保持签名，范围 Edit 增加 ERROR 前缀强制输出；四个蓝图再次
+  编译保存。CDO 编辑器求值中，debug=false 时四条 ERROR 均实际写入日志，普通
+  信息均抑制。这是编辑器函数求值证据，不能替代失败路径的 PIE 触发验证。
+
+这些是结构、编译和持久化证据。BT 执行、BB runtime 值、巡逻、动画、受击与清理
+需要独立 PIE cases；EQS 作者、评分/结果仍未执行。已有 5.8 inspection-only
+描述应以当前 schema 修正，不能改写为“39 项已测试可用”。
 
 StateTree 是另一种资产与状态系统，其候选创建、绑定和编译结果见
 [StateTree / PCG](ue-5.9-statetree-pcg.md)，不可据此替代 BT、EQS 或 ABP 的验证。
@@ -170,10 +186,12 @@ UMG widget 作者和 animation 的首轮创建/编译/关键帧结果见
 ## 技能接入边界
 
 本分支可通过版本感知共享 client 使用这里的实时原生工具和官方 Python；
-本页提供已验证读取的选路与失败解释。没有把未执行的 BT/EQS 作者、Input 应用、
-NavMesh 空间查询、CommonUI runtime 或完整 ABP state topology 包装成已验收 helper。
+本页提供已验证读取的选路与失败解释，并链接实际完成的 BT / BB / Task 作者流程。
+没有把未执行的 EQS 作者、Input 应用、NavMesh 空间查询、CommonUI runtime 或
+完整 ABP state topology 包装成已验收 helper。
 未来实现按实际需要逐项发现 schema、制作独立候选、读取回证，再分别记录编译、
 编辑器求值、视觉与运行结果；不要只迁移旧工具名的大小写。
 
-代表读取前后 actor 数为 129、选择为空、dirty map/content 为空，保持未运行 PIE。
-这些是 5.9 只读检查的状态证据，不提供 UE 5.8 live 回归结论。
+第二轮只读检查前后 actor 数为 129、选择为空、dirty map/content 为空，未运行 PIE。
+这些是该轮的状态证据；后续 Demo 作者不改变其历史含义，也不提供 UE 5.8 live
+回归结论。

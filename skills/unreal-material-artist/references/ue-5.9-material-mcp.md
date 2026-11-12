@@ -105,3 +105,61 @@ responded `Not run ... made no changes` to a subsequent request, including
 schema discovery. Wait for that task to finish and retry the explicitly
 unexecuted operation. A timeout has unknown completion and requires readback
 before any retry.
+
+## Parameter palettes for gameplay assets
+
+A separate 5.9 task authored one default-lit, opaque master and ten palette
+instances for a lightweight platform game. The master used vector parameters
+`BaseColor` and `EmissiveColor`, scalar parameters `Roughness`, `Metallic` and
+`EmissiveStrength`, and a multiply for emission. A Chinese comment and parameter
+descriptions documented the purpose while preserving those stable identifiers.
+
+Native `MaterialInstanceToolset.Create(folderPath, assetName, parent)`,
+`SetVectorParameter(instance, name, value)` and
+`SetScalarParameter(instance, name, value)` built the instances. Readback
+confirmed float overrides; scoped saves and `IsDirty=false` confirmed persistence.
+The master retained its graph after native `AssetToolset.Move(path, newPath)`;
+new instance referencers resolved to its corrected path. These operations are
+retained native authoring, not all newly introduced features.
+
+Useful acceptance rules:
+
+- Build a shared master when the palette changes colour/roughness/emission;
+  avoid duplicating the full graph for each object. Check linear colours in the
+  actual lighting and exposure before approving the palette.
+- Inspect the graph and compiled statistics independently. This parameter-only
+  graph had no texture-sample expression nodes, yet compiled statistics reported
+  one sampler and three pixel texture samples from the compiled engine pass.
+  A zero-sampler assertion would misclassify valid output.
+- A saved MI override is an asset-authoring result. Runtime MID changes need
+  an actual component/material slot and gameplay evidence; matching parameter
+  names alone does not prove that the runtime instance is assigned or visible.
+- Inspect redirectors/referencers at the exact old path after a move. If that
+  path is already absent, no deletion or broad fixup is needed. Never clean a
+  whole production folder merely because a candidate was moved.
+
+This palette pass covered structural edits, recompile, readback and clean saves.
+In-context visual and gameplay results are separate acceptance records. For
+World Cache/AVBOIT, Canvas generation or external Fab assets, first consult the
+[production-feature matrix](../../unreal-engine-mcp/references/ue-5.9-production-feature-matrix.md);
+ordinary material authoring does not test those services or renderer modes.
+
+## Unlit world-height backdrop
+
+A second saved material used native `WorldPosition`, `ComponentMask`,
+`SmoothStep`, two `VectorParameter` expressions and `LinearInterpolate`.
+Select exact class refs: class search for ComponentMask and LinearInterpolate
+also returns other expression classes, so the first result is not reliable.
+The live mask fields were `r/g/b/a`; SmoothStep fields were `constMin/constMax`.
+Its discovered inputs were `Min`, `Max`, `Value`; Lerp used `A`, `B`, `Alpha`.
+
+The graph took absolute world Z, applied SmoothStep(-500, 1800) in centimetres,
+blended two linear colours and connected directly to `MP_EmissiveColor`.
+`shadingModel=MSM_Unlit`, `twoSided=true`, `blendMode=BLEND_Opaque` all read
+back correctly. Chinese parameter groups/descriptions and a comment survived
+readback. `GetExpressions` included the comment: six shader expressions plus
+one comment, rather than six returned objects. Recompile, graph readback and
+the scoped clean save passed; geometry placement and gameplay appearance
+remain separate validation. Compiled statistics were 103 pixel instructions,
+147 vertex instructions, zero samplers and three pixel texture samples for
+this configuration, not a general platform budget.

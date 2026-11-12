@@ -16,8 +16,10 @@ user's viewport as an automation fallback.
 
 - **UE 5.9:** read [5.9 Sequencer control](references/ue-5.9-sequencer.md).
   Prefer native tools with explicit sequence/track/section/channel references.
-  Track, range, numeric-key editing and curve evaluation were tested without
-  an open timeline. Use `PythonScriptingTools` for a verified native gap after
+  The create-only `sequence_native_camera.py` helper builds a tagged empty
+  camera binding, Transform/CameraCut/Fade tracks and verifies every visible
+  Linear curve sample without an open timeline. Its binding must be assigned
+  a real camera before playback. Use `PythonScriptingTools` for a verified native gap after
   reading its instructions and looking up the public API. An API's presence
   does not establish background behavior.
 - **UE 5.8:** read [the existing tool map](references/sequencer-mcp-toolsets.md)
@@ -70,8 +72,20 @@ transport connects. Describe every called tool and inspect the returned data.
   `background_compat.py` fallback remains limited to its audited 5.8.4 build;
   this test does not authorize widening that guard.
 - Preserve the complete camera-cut binding ID, including sequence ID and
-  parent resolution data. The 5.8 GUID workaround is documented in the old
-  tool map; 5.9 `SetCameraCutBinding` was discovered but not exercised here.
+  parent resolution data. The 5.9 native camera helper exercised
+  `SetCameraCutBinding` and root binding-tag lookup; root-local parent index
+  0 and root-resolved -1 can represent the same root binding. Preserve each
+  returned descriptor rather than rewriting IDs or comparing dictionaries.
+  The 5.8 GUID workaround remains in the old tool map.
+- Control Rig track creation can activate Animation Mode; typed keying and
+  world-space operations can require a focused sequence. Read the 5.9
+  reference before treating an explicit-sequence API as background-safe.
+- For MRQ, use an independently owned queue when available, preserve the
+  active queue, and coordinate the executor's PIE lifecycle. The classic
+  pipeline can reuse or create a sequence actor; do not assume gameplay
+  binding overrides survive its setup. Read the
+  [5.9 render-binding route](references/ue-5.9-mrq-bindings.md) before rendering
+  a deferred camera binding.
 - A timeout has unknown completion. Read affected state before retrying a
   write; stop when its outcome cannot be determined.
 

@@ -30,10 +30,10 @@ Deformer Graph 有 62 项注册接口，但只有类型与组件源读取证据�
 
 | 包 | 5.8 基线已有什么 | 5.9 分支实际改造 | 仍需按需迁移 |
 |---|---|---|---|
-| `unreal-engine-mcp` | 单 toolset discovery、Programmatic composition、Remote gap route；BP/ABP/PCG/UI/GAS/Dataflow 等参考与脚本 | core 入口重写；plural / 单工具 discovery、实例绝对路径保护、官方 async Python/符号发现、native batch；Blueprint 元数据/DSL、inspector/lint、离屏 capture；StateTree/PCG、UI/性能/文件及本轮新域参考 | 旧 normalize/layout/散布等高层 helper 不能因共享 client 更新就视为全移植；ABP 状态机节点漏读仍在 |
+| `unreal-engine-mcp` | 单 toolset discovery、Programmatic composition、Remote gap route；BP/ABP/PCG/UI/GAS/Dataflow 等参考与脚本 | core 入口重写；plural / 单工具 discovery、实例绝对路径保护、官方 async Python/符号发现、native batch；Blueprint 元数据/DSL、inspector/lint、离屏 capture；补完整游戏、角色/BT/动画、Input/UMG/音效/过场生命周期路线；大型 Unicode 请求改 stdin 避免 Windows argv 限制 | 旧 normalize/layout/散布等高层 helper 不能因共享 client 更新就视为全移植；ABP 状态机节点漏读仍在 |
 | `unreal-material-artist` | Material/MI/Function/Layer、图构建、HLSL/性能/视觉验收流程 | 原生 owner/参数路由、statistics、diff、对象嵌套 schema；图/MI 写入编译代表路径已测 | 所有旧 recipe/build helper、Substrate/目标平台预算未逐项移植/验收 |
-| `niagara-vfx-artist` | emitter/stack/renderer/user parameters、效果制作/预览流程 | 原生路由；新增脚本说明接口使用与保存重载证据；测试 system 编译无错 | renderer/stack 多数是延续能力；完整运动、gameplay 和帧预算仍需实测 |
-| `unreal-sequencer` | 序列/相机/关键帧/预览 helper 和 Control Rig 参考 | 原生 MovieScene 后台资产、曲线和帧率路径；显式 sequence、版本边界；本轮追加 validator、原生 Rig 与 MRQ/MRG 路由参考 | 旧 builder/render helper 及原生 Control Rig 键控未全部迁移；后台 spawnable 仍失败 |
+| `niagara-vfx-artist` | emitter/stack/renderer/user parameters、效果制作/预览流程 | 原生路由；脚本说明保存重载；补 CPU 一次 burst、ParticleColor→材质与 gameplay 激活/自动销毁验证路线 | renderer/stack 多数是延续能力；复杂 motion/事件/目标平台帧预算仍需逐例实测 |
+| `unreal-sequencer` | 序列/相机/关键帧/预览 helper 和 Control Rig 参考 | 原生 MovieScene 后台资产、曲线和帧率路径；新增 create-only native camera helper、tagged possessable/Transform/Cut/Fade 与逐帧验证；补 runtime 恢复、viewport 录屏及 MRQ 地图绑定路线 | 旧 builder/render helper 及原生 Control Rig 键控未全部迁移；后台 spawnable 仍失败；MRQ 成片未验收 |
 | `vfx-flipbook-generator` | 生成/补帧/打包/alpha QA、UE 导入交付流程 | UE 手递交与 sibling import/版本路由更新 | 图像生成/打包算法未重写；5.9 atlas 导入与 Niagara 实际使用尚未验收 |
 
 这些修改只在独立 5.9 分支；没有改 5.8 源目录或全局 junction。
@@ -42,9 +42,13 @@ Deformer Graph 有 62 项注册接口，但只有类型与组件源读取证据�
 
 ## 已有 MCP，但专项流程或测试仍不足
 
+下表保留前两轮的基础目录并更新小游戏已覆盖的领域。完整游戏流程见
+[Game production](game-production.md)，具体功能/依赖取舍见
+[生产功能矩阵](ue-5.9-production-feature-matrix.md)。
+
 | 领域 / 注册规模 | 已纳入什么 | 尚缺什么 |
 |---|---|---|
-| Blueprint：74 + native DSL 7 + Python DSL 4 / diff 3 | 原生编辑、元数据、revision DSL、检查/lint、纯函数 CDO 代表求值 | ABP 状态机非 K2 节点覆盖、复杂 gameplay/runtime、旧高层脚本迁移 |
+| Blueprint：74 + native DSL 7 + Python DSL 4 / diff 3 | 原生编辑、元数据、revision DSL、检查/lint、CDO 求值；小游戏 Character/GameMode/交互/生命/状态/过场入口的正式蓝图实现 | ABP 状态机非 K2 节点覆盖、复杂网络 gameplay、旧高层脚本迁移 |
 | StateTree 49 | 结构/任务/条件/评估器/实例数据、绑定补足与编译 | 生命周期、事件/transition runtime、完整 setter 安全编辑 helper |
 | PCG 32 + spatial 1；native subsystem 另 42 | 图、普通 component 执行源、活动等待、精确 DataView 编辑器输出 | 子图/Loop/GPU/World Partition，native subsystem 扩展的逐项用例；两个 owner 有重叠 |
 | Dataflow 47 + legacy 23 | 本轮补类型/路径/变量/属性/精确连线/中文框和保存流程 | 子图/ForEach、Cloth/Groom、求值与运行接入 |
@@ -54,15 +58,15 @@ Deformer Graph 有 62 项注册接口，但只有类型与组件源读取证据�
 | Texture 4 / TextureGraph 18 | 本轮补纹理读取与 76 种真实 TG 节点发现 | TG fixture、连图/编译/bake/export 和纹理像素/色彩验收 |
 | CurveAtlas 13 / enum 8 / struct 14 | 本轮补安全候选作者流程、数值或元数据回读与保存 | 材质/runtime 使用、枚举引用/存档、容器与嵌套类型用例 |
 | MetaSound：discovery 5 / inspection 13 / authoring 24 | 本轮补 discovery、真实引脚与官方技能选择 | builder 生命周期、图作者/compile/save、试听和性能 helper |
-| SoundWave 2 / Media 4 | 真实音频通用属性读；Media PNG 原字节读取 | 音频导入导出；视频 metadata/skim/sample、真实时间戳与抽帧报告 |
+| SoundWave 2 / Media 4 | 音频属性、ImportFile 五种原创短音效、实际主混音录制及非零验证；Media PNG 原字节读取 | 逐事件音效试听/空间化/混音预算；视频 metadata/skim/sample、真实时间戳与抽帧报告 |
 | Control Rig：延续 44 / native library 230 | 真实 rig graph/hierarchy 读；原生 Reference keys；空序列读 | native track/binding/keys/spaces/layers/bake 与场景求值；旧 72 wrappers 不能简单换名 |
-| MRQ / MRG | 从 AgentSkillToolset 读到两项官方技能；Python 读取空队列和默认图拓扑 | 无专用 wrapper 要补注册；缺 job/shot/设置、输出/完成/失败/取消、真实成片验收流程 |
-| Sequencer native libraries / validator 2 | 后台 Fade 曲线求值、四条 validator 规则及空 findings | 相机/事件/绑定、复杂子序列与 runtime；validator 空结果不能代替播放验收 |
-| UMG / MVVM / CommonUI / Slate | widget 树/动画/静态覆盖分析；5.8 已有 UI/MVVM 基础流程 | 5.9 MVVM 作者与输入/路由/HUD runtime；部分 CommonUI 工具需 PIE |
-| BehaviorTree 25 / EQS 14 / NavMesh 21 / Input 2 | 旧 AI 基础参考、本轮 live 读和上下文边界 | BT/EQS 作者到 runtime，真实 nav query、LocalPlayer/input 用例；没有等价于“缺 schema” |
+| MRQ / MRG | 从 AgentSkillToolset 读到两项官方技能；Python 读取空队列和默认图拓扑 | 无需另注册 queue wrapper；缺具体 job/shot/设置、输出/完成/失败/取消与真实成片验收 |
+| Sequencer native libraries / validator 2 | 后台 Fade/Transform 曲线求值；四条 validator；原生 tagged camera/Cut/Fade 作者和实际 Intro/控制恢复路线 | 事件/复杂子序列/Control Rig 与 MRQ；validator 空结果不能代替播放验收 |
+| UMG / MVVM / CommonUI / Slate | widget 树/动画/静态覆盖分析；正式游戏 HUD 实例、text/progress 和状态显示 | 5.9 MVVM 作者、CommonUI 路由、可点击菜单与多 DPI；不能把 SetText 当 FieldNotify |
+| BehaviorTree 25 / EQS 14 / NavMesh 21 / Input 2 | BT/BB/Task/AIController 角色作者、独立 ABP、正式巡逻/击败入口；LocalPlayer/IMC/Input 用例路线 | EQS 和真实 nav query、复杂 BT 服务/装饰器与追踪；action 与 key 映射证据须分开 |
 | GAS / Tags / DataRegistry / PhysicsAsset / data tables | 5.8 技能已经写有基础能力和若干实测流程 | 5.9 合同和 runtime 的逐域迁移/回归；不能称为本次新功能或本轮通过 |
 | Rewind 10 / KnowledgeBase 6 | inactive session 和空知识库入口 | 真实 recording/trace、条目检索/更新与结果验收 |
-| Perf 10 / SceneCapture 14 / files 9 | 本轮之前已完成代表快照、离屏图、cursor 文件读写 | CSV 数值解析有已知错误；完整 gameplay 性能、其他视图/格式仍未覆盖 |
+| Perf 10 / SceneCapture 14 / files 9 | 代表快照、离屏图、cursor 文件读写；另以原生 Agent 命令在独立包导出图/环境及 2 秒帧耗时分布 | CSV 数值解析有已知错误；完整 gameplay 性能、其他视图/格式仍未覆盖；Agent 截图会改变 time dilation，非只读 |
 | SourceControl 38 / UndoHistory 4 / Plugins 24 | 本轮补 provider、事务详情、插件元数据代表读取 | provider 未连接；无源控写流程；不是漏注册某个工具 |
 | Automation / config / logs / console / assistant / AgentSkill | 通用调用和旧参考可定位 | 本轮不做配置修改、自动测试执行或 assistant 操作；按具体任务补验收 |
 

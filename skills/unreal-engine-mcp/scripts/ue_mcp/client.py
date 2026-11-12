@@ -9,6 +9,7 @@ import queue
 import secrets
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.error
@@ -117,10 +118,17 @@ class UnrealMcpClient:
         if self.session_id:
             command.extend(["--header", f"Mcp-Session-Id: {self.session_id}"])
             command.extend(["--header", f"Mcp-Protocol-Version: {self.protocol}"])
-        # ASCII-only JSON: Windows re-encodes command-line arguments with the ANSI code page (GBK on a
-        # Chinese system), which turned every non-ASCII argument (Chinese categories, comments) into "?".
-        command.extend(["--data-binary", json.dumps(payload, ensure_ascii=True)])
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        # Keep scripts off argv: Windows has a small command-line limit, and
+        # command-line encoding can damage non-ASCII values. A binary file as
+        # stdin avoids a blocking pipe write before the SSE timeout can run.
+        command.extend(["--data-binary", "@-"])
+        with tempfile.TemporaryFile() as request_body:
+            request_body.write(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+            request_body.seek(0)
+            process = subprocess.Popen(command, stdin=request_body,
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        # Popen duplicates/inherits the input handle; its parent copy can close
+        # immediately, including when process creation fails.
         lines: queue.Queue[bytes | None] = queue.Queue()
 
         def pump_stdout() -> None:
