@@ -1,12 +1,18 @@
 [CmdletBinding()]
 param(
-    [string]$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path,
+    [string]$RepoRoot = '',
     [string]$CodexSkillsDir = $(if ($env:CODEX_HOME) { Join-Path $env:CODEX_HOME 'skills' } else { Join-Path $HOME '.codex\skills' }),
     [string[]]$Skills = @(),
     [switch]$Replace
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Resolve script-relative defaults in the script body. Windows PowerShell 5.1
+# can evaluate parameter defaults before $PSScriptRoot is populated.
+if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
+    $RepoRoot = Join-Path -Path $PSScriptRoot -ChildPath '..'
+}
 
 $repoRootPath = (Resolve-Path -LiteralPath $RepoRoot).Path
 $skillsRoot = Join-Path $repoRootPath 'skills'

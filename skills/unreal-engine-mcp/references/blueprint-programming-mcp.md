@@ -65,6 +65,31 @@ read/edit/write round trip as lossless without comparing its coverage to the
 actual graph. Read the current transpiler semantics before replaying a script
 over existing logic.
 
+### Complex wiring and layout regression checks
+
+Test reconverging branches, a loop with an early Break, and Sequence branches
+sharing a pure producer when reviewing graph tooling. Keep an explicit expected
+edge list, verify both complete PinIDs, and re-read pins after wildcard promotion,
+dynamic-pin addition and compilation. A successful connection call is not the
+readback. Compare defaults and links before and after each layout operation.
+
+The layout planner constrains every forward data/execution dependency, including
+all predecessors of a join and all consumers of a shared pure node. Only a stock
+`ForEachLoopwithBreak` / `ForLoopwithBreak` Break reached from its LoopBody is
+recognized as intentional feedback; an arbitrary pin named Break is insufficient.
+Other dependency cycles stop that graph's planning before writes and need scoped review.
+Official `arrange_nodes` and the skill planner can still leave long wires or
+estimated crossings: run lint afterwards, retain those findings, and do not treat
+a successful layout call as visual acceptance. Geometry is an estimate, not Slate.
+
+For a non-latent function that can run on a transient object without world state,
+an MCP invocation gap can be checked through Epic Python `new_object` and
+`call_method(name, args=tuple(...))`. Compare independent expected outputs across
+boundary inputs and repeated calls on the same instance. Reflection can return
+an input array reference as an extra `unreal.Array` output: inspect the actual
+return shape and also verify that the input remains unchanged. This is editor
+Blueprint evaluation; it does not establish PIE, physics, timers or replication.
+
 ### Chinese module annotations
 
 The user wants each authored module to remain easy to find for both humans and

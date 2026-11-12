@@ -37,7 +37,8 @@ Choose by intent:
 - Work in Unreal Engine: start with `unreal-engine-mcp`; use
   `unreal-material-artist` for materials/shaders, `niagara-vfx-artist` for
   Niagara systems, and `unreal-sequencer` for Level Sequences, cameras and
-  cinematics.
+  cinematics. See the [UE 技能总览与安装](docs/zh/ue-skills-overview.md)
+  for the five-skill bundle, dependencies, shared rules and setup.
 - Deploy or troubleshoot an owned VPS proxy and subscription with
   [vps-proxy-deploy](skills/vps-proxy-deploy/SKILL.md).
 - Compile screenplay director packages into video prompts with

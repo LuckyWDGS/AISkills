@@ -31,7 +31,8 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
-from blueprint_geometry import estimate_size, has_exec, is_exec_pin, node_path, pin_offset, segment_hits_box  # noqa: E402
+from blueprint_geometry import (estimate_size, has_exec, is_exec_pin, node_path, pin_offset, segment_hits_box,
+                                resolved_links, pin_identity, loop_break_feedback)  # noqa: E402
 
 SCHEMA_VERSION = "blueprint_layout/1"
 EXEC_GAP = 96        # after an exec node, before the next data tree or exec node
@@ -84,7 +85,60 @@ class Planner:
                  if not any(is_exec_pin(pin) and pin["connected_pins"] for pin in self.nodes[p]["input_pins"])]
         order = order or {}
         pos = lambda p: self.nodes[p].get("position") or {"x": 0, "y": 0}  # noqa: E731
-        return sorted(found, key=lambda p: (order.get(short(p), 1e9), pos(p)["y"], pos(p)["x"]))
+        return sorted(found, key=lambda p: (order.get(short(p), 1e9), pos(p)["y"], pos(p)["x"], p))
+
+    def forward_order(self) -> tuple[list[str], dict[str, set[str]]]:
+        """Dependency order includes shared pure producers and every reconverging branch.
+
+        Only proven stock LoopBody -> Break feedback is exempt from left-to-right flow.
+        Refuse other cycles before any editor writes rather than inventing a broken order.
+        """
+        feedback = loop_break_feedback(list(self.nodes.values()))
+        parents: dict[str, set[str]] = {p: set() for p in self.nodes}
+        children: dict[str, set[str]] = {p: set() for p in self.nodes}
+        for a, b in resolved_links(list(self.nodes.values())):
+            ak, bk = pin_identity(a["pin_id"]), pin_identity(b["pin_id"])
+            if (ak, bk) in feedback:
+                continue
+            parents[bk[0]].add(ak[0])
+            children[ak[0]].add(bk[0])
+        remaining = {p: len(v) for p, v in parents.items()}
+        ready = sorted(p for p, count in remaining.items() if count == 0)
+        order = []
+        while ready:
+            path = ready.pop(0)
+            order.append(path)
+            for child in sorted(children[path]):
+                remaining[child] -= 1
+                if remaining[child] == 0:
+                    ready.append(child)
+            ready.sort()
+        if len(order) != len(self.nodes):
+            unresolved = sorted(short(p) for p in self.nodes if remaining[p])
+            raise ValueError("Unsupported dependency cycle; this graph's layout was not applied. Inspect the cycle and downstream nodes: "
+                             + ", ".join(unresolved))
+        return order, parents
+
+    def enforce_forward(self, rects: dict[str, list[float]], order: list[str], parents: dict[str, set[str]]) -> None:
+        """DFS alone places a join too early or a shared producer after a later consumer."""
+        for path in order:
+            minimum = max((rects[p][0] + rects[p][2] + COLUMN_GAP for p in parents[path]), default=rects[path][0])
+            rects[path][0] = max(rects[path][0], minimum)
+        # Rightward shifts may occupy another branch's data column. Retain x flow
+        # and separate these boxes vertically, without changing nodes or connections.
+        settled = []
+        for path in sorted(rects, key=lambda p: (rects[p][1], rects[p][0], p)):
+            box = rects[path]
+            while True:
+                conflicts = [rects[p] for p in settled
+                             if box[0] < rects[p][0] + rects[p][2] + STACK_GAP
+                             and rects[p][0] < box[0] + box[2] + STACK_GAP
+                             and box[1] < rects[p][1] + rects[p][3] + STACK_GAP
+                             and rects[p][1] < box[1] + box[3] + STACK_GAP]
+                if not conflicts:
+                    break
+                box[1] = max(other[1] + other[3] + STACK_GAP for other in conflicts)
+            settled.append(path)
 
     # -- data trees ------------------------------------------------------------------
     def claim_tree(self, consumer: str) -> dict[str, int]:
@@ -229,6 +283,7 @@ class Planner:
 def plan_layout(infos: list[dict[str, Any]], entry_order: dict[str, int] | None = None) -> dict[str, Any]:
     """Return {"positions": {path: [x, y]}, "modules": {entry path: [paths]}, "leftovers": [paths]}."""
     planner = Planner(infos)
+    order, parents = planner.forward_order()
     positions: dict[str, list[int]] = {}
     modules: dict[str, list[str]] = {}
     cursor = 0.0
@@ -247,6 +302,11 @@ def plan_layout(infos: list[dict[str, Any]], entry_order: dict[str, int] | None 
     for path in leftovers:
         positions[path] = [int(round(x / GRID) * GRID), int(round(cursor / GRID) * GRID)]
         x += planner.size[path][0] + EXEC_GAP
+    rects = {p: [*xy, *planner.size[p]] for p, xy in positions.items()}
+    planner.enforce_forward(rects, order, parents)
+    planner.repair(rects)
+    positions = {p: [int(round(x / GRID) * GRID), int(round(y / GRID) * GRID)]
+                 for p, (x, y, _, _) in rects.items()}
     return {"positions": positions, "modules": modules, "leftovers": leftovers}
 
 

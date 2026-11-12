@@ -28,7 +28,7 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
-from blueprint_geometry import estimate_box, pin_point, segment_hits_box  # noqa: E402
+from blueprint_geometry import estimate_box, pin_point, segment_hits_box, loop_break_feedback, pin_identity  # noqa: E402
 from blueprint_comment_geometry import GEOMETRY_SOURCE, geometry_matches_snapshot  # noqa: E402
 from inspect_blueprint import EXEC_TYPES, analyze_snapshot, asset_paths, ref_path  # noqa: E402
 from ue_mcp.remote import marker_json  # noqa: E402
@@ -85,6 +85,7 @@ def lint_layout(snapshot: dict[str, Any], analysis: dict[str, Any], exec_types: 
         nodes = {ref_path(node["node"]): node for node in graph["nodes"]}
         boxes = {path: node_box(node, exec_types) for path, node in nodes.items()}
         edges = [edge for edge in analysis["edges"] if edge["graph"] == gpath and edge.get("resolved")]
+        feedback = loop_break_feedback(graph["nodes"], exec_types)
 
         def add(rule: str, severity: str, message: str, **detail: Any) -> None:
             findings.append({"graph": gname, "rule": rule, "severity": severity, "message": message, **detail})
@@ -105,7 +106,10 @@ def lint_layout(snapshot: dict[str, Any], analysis: dict[str, Any], exec_types: 
             end = pin_point(nodes[target], boxes[target], edge["target"]["name"], False)
             segments.append((start, end, source, target))
             if edge["kind"] == "execution":
-                if end[0] < start[0] - BACKWARD_TOLERANCE:
+                if (pin_identity(edge["source"]["pin_id"]), pin_identity(edge["target"]["pin_id"])) in feedback:
+                    add("loop_break_feedback", "info", f"intentional stock loop Break return: {label(source)} -> {label(target)}; "
+                        "retain the control connection and review its routing", nodes=[node_name(source), node_name(target)])
+                elif end[0] < start[0] - BACKWARD_TOLERANCE:
                     add("backward_exec", "warning", f"exec wire runs right-to-left: {label(source)} -> {label(target)}",
                         nodes=[node_name(source), node_name(target)])
                 elif abs(end[1] - start[1]) > EXEC_LANE_JUMP:

@@ -75,6 +75,59 @@ def has_exec(node: dict[str, Any]) -> bool:
     return any(is_exec_pin(pin) for pin in node["input_pins"] + node["output_pins"])
 
 
+def pin_identity(pin_id: dict[str, Any]) -> tuple[str, str, int]:
+    return pin_id["node"]["refPath"], pin_id["direction"], pin_id["index_id"]
+
+
+def resolved_links(infos: list[dict[str, Any]]):
+    """Yield real output/input pin pairs; do not confuse indexes from opposite directions."""
+    inputs = {pin_identity(p["pin_id"]): p for n in infos for p in n["input_pins"]}
+    for node in infos:
+        for output in node["output_pins"]:
+            for link in output["connected_pins"]:
+                target = inputs.get(pin_identity(link))
+                if target is not None:
+                    yield output, target
+
+
+def loop_break_feedback(infos: list[dict[str, Any]], exec_types: set[str] | None = None) -> set[tuple]:
+    """Recognize stock loop-body -> Break feedback, not arbitrary pins named Break.
+
+    The macro identity, pin shape and execution path from LoopBody must all match.
+    Other cycles remain unclassified and must not be silently treated as loop exits.
+    """
+    exec_types = EXEC_PIN_TYPES if exec_types is None else exec_types
+    nodes = {node_path(n): n for n in infos}
+    macros = {"Utilities|Array|ForEachLoopwithBreak", "Utilities|FlowControl|ForLoopwithBreak"}
+    loops = {path for path, n in nodes.items()
+             if node_kind(n) == "K2Node_MacroInstance" and n["type_id"] in macros
+             and {"Exec", "Break"} <= {p["name"] for p in n["input_pins"] if p["type_id"] in exec_types}
+             and {"LoopBody", "Completed"} <= {p["name"] for p in n["output_pins"] if p["type_id"] in exec_types}}
+    links = [(a, b) for a, b in resolved_links(infos) if a["type_id"] in exec_types and b["type_id"] in exec_types]
+    adjacency: dict[str, set[str]] = {}
+    for a, b in links:
+        source, target = pin_identity(a["pin_id"])[0], pin_identity(b["pin_id"])[0]
+        if target in loops and b["name"] == "Break":
+            continue
+        adjacency.setdefault(source, set()).add(target)
+    feedback = set()
+    for loop in loops:
+        pending = [pin_identity(b["pin_id"])[0] for a, b in links
+                   if pin_identity(a["pin_id"])[0] == loop and a["name"] == "LoopBody"]
+        reachable = set()
+        while pending:
+            path = pending.pop()
+            if path in reachable or path == loop:
+                continue
+            reachable.add(path)
+            pending.extend(adjacency.get(path, ()))
+        for a, b in links:
+            if (pin_identity(b["pin_id"])[0] == loop and b["name"] == "Break"
+                    and pin_identity(a["pin_id"])[0] in reachable):
+                feedback.add((pin_identity(a["pin_id"]), pin_identity(b["pin_id"])))
+    return feedback
+
+
 def text_width(text: str, per_char: float) -> float:
     wide = len(_CJK.findall(text))
     return (len(text) - wide + 2 * wide) * per_char

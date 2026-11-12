@@ -195,6 +195,90 @@ class LintWiringTests(unittest.TestCase):
         self.assertIn("wire_through_node", rules)
 
 
+class ComplexFlowTests(unittest.TestCase):
+    def assert_forward(self, graph):
+        before = geo.logic_signature(graph.infos())
+        planned = placed(graph.infos(), layout.plan_layout(graph.infos()))
+        self.assertEqual(before, geo.logic_signature(list(planned.values())))
+        feedback = geo.loop_break_feedback(graph.infos())
+        by_path = {geo.node_path(n): n for n in planned.values()}
+        for a, b in geo.resolved_links(list(planned.values())):
+            ak, bk = geo.pin_identity(a['pin_id']), geo.pin_identity(b['pin_id'])
+            if (ak, bk) not in feedback:
+                self.assertLessEqual(geo.estimate_box(by_path[ak[0]])[0] + geo.estimate_size(by_path[ak[0]])[0],
+                                     by_path[bk[0]]['position']['x'], (ak, bk))
+        self.assertNotIn('node_overlap', {f['rule'] for f in lint_findings(planned)})
+        return planned
+
+    def test_long_false_branch_rejoins_to_the_right_of_all_predecessors(self):
+        g = Graph().add('K2Node_FunctionEntry_0', '|Fn', outputs=[THEN])
+        g.add('K2Node_IfThenElse_0', '|Branch', inputs=[EX], outputs=[THEN, ('else', 'Exec')])
+        for i in range(4):
+            g.add(f'K2Node_CallFunction_{i}', f'Game|Step{i}', inputs=[EX], outputs=[THEN])
+        g.add('K2Node_FunctionResult_0', '|Return', inputs=[EX])
+        g.link('K2Node_FunctionEntry_0', 'then', 'K2Node_IfThenElse_0', 'execute')
+        g.link('K2Node_IfThenElse_0', 'then', 'K2Node_CallFunction_0', 'execute')
+        g.link('K2Node_CallFunction_0', 'then', 'K2Node_FunctionResult_0', 'execute')
+        g.link('K2Node_IfThenElse_0', 'else', 'K2Node_CallFunction_1', 'execute')
+        for a, b in [(1, 2), (2, 3)]:
+            g.link(f'K2Node_CallFunction_{a}', 'then', f'K2Node_CallFunction_{b}', 'execute')
+        g.link('K2Node_CallFunction_3', 'then', 'K2Node_FunctionResult_0', 'execute')
+        self.assert_forward(g)
+
+    def test_shared_pure_producer_precedes_every_sequence_branch_consumer(self):
+        g = Graph().add('K2Node_FunctionEntry_0', '|Fn', outputs=[THEN])
+        g.add('K2Node_ExecutionSequence_0', '|Sequence', inputs=[EX], outputs=[('then_0', 'Exec'), ('then_1', 'Exec')])
+        g.add('K2Node_PromotableOperator_0', '|Multiply', inputs=[('A', 'int', '3'), ('B', 'int', '2')], outputs=[('Value', 'int')])
+        g.add('K2Node_PromotableOperator_1', '|Add', inputs=[('A', 'int', '0'), ('B', 'int', '3')], outputs=[('Value', 'int')])
+        for i in range(2):
+            g.add(f'K2Node_CallFunction_{i}', '|Use', inputs=[EX, ('Value', 'int', '0')], outputs=[THEN])
+            g.link('K2Node_ExecutionSequence_0', f'then_{i}', f'K2Node_CallFunction_{i}', 'execute')
+        g.link('K2Node_FunctionEntry_0', 'then', 'K2Node_ExecutionSequence_0', 'execute')
+        g.link('K2Node_PromotableOperator_0', 'Value', 'K2Node_CallFunction_0', 'Value')
+        g.link('K2Node_PromotableOperator_0', 'Value', 'K2Node_PromotableOperator_1', 'A')
+        g.link('K2Node_PromotableOperator_1', 'Value', 'K2Node_CallFunction_1', 'Value')
+        self.assert_forward(g)
+
+    def loop(self, type_id='Utilities|Array|ForEachLoopwithBreak', body=True):
+        g = Graph().add('K2Node_FunctionEntry_0', '|Fn', outputs=[THEN])
+        g.add('K2Node_MacroInstance_0', type_id, inputs=[('Exec', 'Exec', ''), ('Break', 'Exec', '')],
+              outputs=[('LoopBody', 'Exec'), ('Completed', 'Exec')])
+        g.add('K2Node_IfThenElse_0', '|Branch', inputs=[EX], outputs=[THEN])
+        g.link('K2Node_FunctionEntry_0', 'then', 'K2Node_MacroInstance_0', 'Exec')
+        g.link('K2Node_MacroInstance_0', 'LoopBody' if body else 'Completed', 'K2Node_IfThenElse_0', 'execute')
+        g.link('K2Node_IfThenElse_0', 'then', 'K2Node_MacroInstance_0', 'Break')
+        return g
+
+    def test_stock_loop_break_is_preserved_and_not_backward_error(self):
+        g = self.loop()
+        self.assertEqual(len(geo.loop_break_feedback(g.infos())), 1)
+        nodes = self.assert_forward(g)
+        self.assertNotIn('backward_exec', {f['rule'] for f in lint_findings(nodes)})
+
+    def test_pin_named_break_does_not_exempt_custom_macro_or_completed_cycle(self):
+        for g in [self.loop('Game|CustomLoopwithBreak'), self.loop(body=False)]:
+            self.assertEqual(geo.loop_break_feedback(g.infos()), set())
+            with self.assertRaisesRegex(ValueError, 'Unsupported dependency cycle'):
+                layout.plan_layout(g.infos())
+
+    def test_data_cycle_refused_without_mutating_snapshot(self):
+        g = Graph()
+        for i in range(2):
+            g.add(f'K2Node_PromotableOperator_{i}', '|Add', inputs=[('A', 'int', '0')], outputs=[('Value', 'int')])
+        g.link('K2Node_PromotableOperator_0', 'Value', 'K2Node_PromotableOperator_1', 'A')
+        g.link('K2Node_PromotableOperator_1', 'Value', 'K2Node_PromotableOperator_0', 'A')
+        before = copy.deepcopy(g.infos())
+        with self.assertRaisesRegex(ValueError, 'Unsupported dependency cycle'):
+            layout.plan_layout(g.infos())
+        self.assertEqual(before, g.infos())
+
+    def test_layout_deterministic_when_entries_have_equal_positions(self):
+        g = Graph('EventGraph')
+        for i in range(3):
+            g.add(f'K2Node_CustomEvent_{i}', f'|Event{i}', outputs=[THEN])
+        self.assertEqual(layout.plan_layout(g.infos()), layout.plan_layout(list(reversed(g.infos()))))
+
+
 def chain_graph():
     """Entry -> A -> B -> C; Speed getter -> Double (pure) feeds A and C; A.Value is read by C; SET B output feeds C."""
     g = Graph()
