@@ -135,6 +135,11 @@ Do not use the Project Settings **MCP Toolset Servers** entry as the agent-to-UE
 
 Read [builtin-mcp.md](references/builtin-mcp.md) for protocol and selection guidance, and [ue-5.8.4-audit.md](references/ue-5.8.4-audit.md) for the release/source audit. Runtime schema always wins over recorded tool counts.
 
+For UE 5.9 Preview, first read the [5.9 source audit and compatibility work](references/ue-5.9-preview-audit.md).
+Discovery names, Blueprint tools, Python execution and animation tool ownership
+have changed. Existing 5.8 helpers remain a baseline until exercised against the
+5.9 editor; do not assume a source declaration is an enabled MCP tool.
+
 ## Shared material / Niagara routing
 
 The `unreal-material-artist`, `niagara-vfx-artist`, `vfx-flipbook-generator` and `unreal-sequencer` skills use this same routing (`unreal-sequencer` covers Level Sequences, cameras and cinematics through the Sequencer toolsets). Standard asset, material graph, MI, texture import/property, Niagara stack/renderer, compile/issue, scene, and capture operations go directly through Epic MCP. Image capture uses `scripts/capture.py` (`EditorAppToolset.CaptureViewport` / `CaptureAssetImage`, `mcp_capture/1` reports). Read `ProgrammaticToolset.get_execution_environment` before its first script.
