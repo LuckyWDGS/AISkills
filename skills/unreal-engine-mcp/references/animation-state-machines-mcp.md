@@ -5,6 +5,10 @@ weapon overlays, montage combat, animation events, NPC state/tasks, and their
 Blueprint integration. Blueprint is a normal implementation choice. Keep the
 requested project architecture; do not require C++ or a custom plugin by default.
 
+For UE 5.9, read [animation / AI / input / navigation checks](ue-5.9-animation-ai-tools.md)
+for current native contracts and the continuing ABP topology limit. The
+inspection-only plugin table below describes the compared UE 5.8 installation.
+
 Use [developer workflow](developer-workflow.md) for scoped edits and acceptance,
 and [debugging and source navigation](debugging-and-source-navigation.md) for
 animation data flow, native implementation lookup and failure diagnosis.

@@ -4,6 +4,12 @@ Live checked on 5.9.0 Preview, CL 60351404. These are background asset-editing
 results from an isolated test project; no timeline was opened and no PIE,
 gameplay camera, event or Movie Render Queue acceptance test was run.
 
+The second pass added read-only rig hierarchy, native reference keys, four
+Sequence Validator rules, and official Python MRQ queue / MRG topology reads.
+Read the shared [audio / media / rig / MRQ reference](../../unreal-engine-mcp/references/ue-5.9-audio-media-tools.md)
+and [validator boundaries](../../unreal-engine-mcp/references/ue-5.9-dataflow-data-tools.md)
+for those operations. No rig keying, playback or rendering was validated.
+
 ## Discover the new owners
 
 The 5.8 `SequencerTools` / keyframing namespaces are not the 5.9 API contract.

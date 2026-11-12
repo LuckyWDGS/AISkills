@@ -4,6 +4,10 @@ Verified on UE 5.9.0 Preview, CL 60351404, on 2026-11-11. These are live MCP
 results from isolated candidate assets. They do not establish UE 5.8 runtime
 compatibility, target-platform costs or visual approval.
 
+For the second-pass StaticMesh quality/collision getters, Texture pixel
+read/export, transient Geometry and untested TextureGraph authoring surface,
+read the shared [geometry / texture reference](../../unreal-engine-mcp/references/ue-5.9-geometry-texture-tools.md).
+
 ## Discovery and routing
 
 Read the core [5.9 audit](../../unreal-engine-mcp/references/ue-5.9-preview-audit.md)

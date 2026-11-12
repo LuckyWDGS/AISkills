@@ -156,8 +156,13 @@ Annotation-only work does not justify PIE or whole-graph rearrangement.
 | Work | Read |
 |---|---|
 | 5.9 registered capability overview, measured improvements and remaining gaps | [5.9 audit](references/ue-5.9-preview-audit.md) |
+| What changed from 5.8 skills, callable domains lacking helpers and evidence levels | [Tool coverage](references/ue-5.9-tool-coverage.md) |
 | 5.9 Blueprint, native metadata, revision edits and async MCP scripting | [Blueprint / Python](references/ue-5.9-blueprint-python.md) |
 | 5.9 StateTree and PCG authoring/evaluation | [StateTree / PCG](references/ue-5.9-statetree-pcg.md) |
+| 5.9 Dataflow, CurveAtlas, enums/structs, Deformer Graph and sequence validation | [Data and graphs](references/ue-5.9-dataflow-data-tools.md) |
+| 5.9 Geometry, StaticMesh, Texture and TextureGraph contracts | [Geometry / texture tools](references/ue-5.9-geometry-texture-tools.md) |
+| 5.9 MetaSound, audio, Media, Control Rig and official MRQ/MRG Python workflows | [Audio / media / render](references/ue-5.9-audio-media-tools.md) |
+| 5.9 ABP visibility limits, BehaviorTree/EQS, NavMesh, Input and UI diagnostics | [Animation / AI / UI](references/ue-5.9-animation-ai-tools.md) |
 | 5.9 UMG, scene capture, profiling and editor tools | [Editor tools](references/ue-5.9-editor-tools.md) |
 | Materials, statistics, diff and MI | Sibling [material skill](../unreal-material-artist/SKILL.md) |
 | Niagara stack/renderer/user parameters/compile | Sibling [Niagara skill](../niagara-vfx-artist/SKILL.md) |

@@ -12,7 +12,8 @@
 | StateTree | 根/子状态、任务、进入条件、全局任务、评估器、节点模板/实例数据 | 子状态增删与非平凡重排；Delay 参数；Bool 条件；全局任务增删；Blueprint 评估器增删；中文说明；公共 API 创建参数绑定 | 缺绑定时得到明确编译错误；补绑定后成功；带评估器编译成功；指定资产保存后 clean | 状态执行、任务生命周期、转换时序、consideration、subtree 写入、Blueprint task/condition、评估器非平凡重排 |
 | PCG | 本地化节点 schema、引脚、边、执行来源 | 创建图与两个节点、连线、中文注释；普通 Actor 的 PCGComponent 绑定图 | 编辑器求值输出准确两点；活动生成等待成功；空闲等待明确拒绝；DataView pending 后返回数据 | PIE gameplay、Spawner/实例数、World Partition 本地格子、运行时调度、GPU readback、Loop/子图多次调用 |
 
-当前 live inventory 中 `StateTreeToolset` 为 49 项，`PCGToolset` 为 33 项。
+当前 live inventory 中 `StateTreeToolset` 为 49 项；`PCGToolset` 为 32 项，
+`PCGSpatialToolset` 为 1 项，两个 PCG toolset 合计 33 项。
 数量只描述该构建和配置；不能把所有注册工具计作已测通过。
 
 ## StateTree：已从读取扩展到结构编写与编译

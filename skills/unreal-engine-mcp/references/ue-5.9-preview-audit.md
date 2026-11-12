@@ -70,8 +70,37 @@ PIE。结构写入、编译、编辑器求值、图像检查和运行时行为�
 - **Rewind 仅 session 查询通过。** inactive / duration=0，无真实录制，故事件、
   属性、对象及 trace 读取未测。
 - **Knowledge bases 为空。** 注册 schema 不代表已有知识库；未执行条目查询/写入。
-- Input/Geometry/MetaSound 等其他注册领域未做功能验收。MRQ、打包目标、真实
-  runtime 与 UE 5.8 live 回归均不在本次通过范围。
+- 第二轮补了 Geometry transient box、CurveAtlas、枚举/结构体和 Dataflow 候选
+  写入，以及 MetaSound/Media/NavMesh/UI/Rig 等代表读取，见下节。Input 应用、
+  MetaSound 作者、TextureGraph 作者、MRQ 渲染、打包目标、真实 runtime 与
+  UE 5.8 live 回归仍未验收。
+
+## 第二轮扩展与“尚未接入”的定义
+
+重新发现总量保持 98 / 1,803。通用 client 已动态支持这些注册 schema 的调用；
+没有逐项 wrapper 不等于不能调用。当前主要缺口是专项工作流、目标资源和验证
+用例，详见 [技能升级与待补流程](ue-5.9-tool-coverage.md)。
+
+新增 5 份按需参考，记录以下代表结果及未验收部分：
+
+- [Dataflow / 数据类型 / Deformer / Validator](ue-5.9-dataflow-data-tools.md)：
+  5 个新候选均保存 clean；渐变端点/中点、枚举稳定 name 与重排整数变化、结构体
+  中文元数据/Dataflow 类型连线回读通过；Deformer 只查类型/组件源；validator
+  四规则和空 findings 不代表播放验收。
+- [Geometry / StaticMesh / TextureGraph](ue-5.9-geometry-texture-tools.md)：
+  transient 非注册组件的 box 三角形 0→12；网格/纹理读取和 TG 76 节点类型发现。
+  未验 TG 连图/compile/bake。
+- [MetaSound / Media / Control Rig / MRQ](ue-5.9-audio-media-tools.md)：
+  真实节点/引脚、PNG 原字节、rig hierarchy 和默认 MRG 拓扑可读；MRQ/MRG 走
+  官方 Python 技能，没有另一个专用 queue owner。未做 build/试听/键控/渲染。
+- [动画 / AI / Input / UI](ue-5.9-animation-ai-tools.md)：
+  ABP pose/rule 可读，但状态机容器仍漏非 K2 节点；BT/EQS 作者 schema 已到，
+  缺 fixture；Nav 无 nav data，Input 无 LocalPlayer，CommonUI tree 无 PIE。
+
+枚举/结构体/Dataflow 只在新的测试包写入，原关卡/actor/选择/相机保持。
+两轮新增测试资产共 19 个；通过读/写/保存的路径不扩展成 runtime 结论。
+原始失败断言与明确上下文错误保留在证据中，修正后继续未执行步骤，没有重放
+已成功的写入。
 
 ## 技能与版本使用
 
@@ -90,6 +119,7 @@ PIE。结构写入、编译、编辑器求值、图像检查和运行时行为�
 - [Blueprint / 官方 Python](ue-5.9-blueprint-python.md)
 - [StateTree / PCG](ue-5.9-statetree-pcg.md)
 - [UMG / SceneCapture / profiling / files](ue-5.9-editor-tools.md)
+- [全部领域的升级与待补流程](ue-5.9-tool-coverage.md)
 - [材质](../../unreal-material-artist/references/ue-5.9-material-mcp.md)
 - [Niagara](../../niagara-vfx-artist/references/ue-5.9-niagara-mcp.md)
 - [Sequencer](../../unreal-sequencer/references/ue-5.9-sequencer.md)
@@ -97,9 +127,12 @@ PIE。结构写入、编译、编辑器求值、图像检查和运行时行为�
 ## 安装源码对比的限度
 
 此前静态扫描仅计命名插件中的 AICallable / decorated tool 声明，排除测试：
-StateTree 9→49、Niagara 56→57、PCG 31→33；Experimental/Toolsets 子目录
+StateTree 9→49、Niagara 56→57、PCG 两个工具类合计 31→33；Experimental/Toolsets 子目录
 27→50。这些只能作为候选线索，不能与 live 总量相减或换算覆盖率。目录缺失可能
 是跨模块迁移，声明增加也可能尚未注册；操作结论以实测为准。
+第二轮确认 Input/NavMesh 使用 AIRuntimeCallable；只计 AICallable 的旧扫描不完整，
+其零声明结果不能用于认定工具缺失。live PCG 主类 32 + spatial 1，原生 subsystem
+另有 42 项且与主类重叠，不能将它们当作彼此独立的新增功能。
 
 官方背景：[5.9 Preview release notes](https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-5-9-release-notes?lang=en-US)
 与 [Preview announcement](https://forums.unrealengine.com/t/unreal-engine-5-9-megajam-preview/2852840)。
