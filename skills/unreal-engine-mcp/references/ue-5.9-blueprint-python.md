@@ -2,8 +2,9 @@
 
 Verified against 5.9.0 Preview, CL 60351404. Use the live schema on another
 build. Tests used a dedicated candidate; they did not modify gameplay assets.
-Blueprint graph reads, writes, compilation and four CDO function evaluations
-were exercised. No Blueprint PIE/gameplay acceptance was run.
+The initial contract audit exercised graph reads, writes, compilation and four
+CDO function evaluations, without PIE. Later gameplay evidence is recorded in
+[game production](game-production.md) and the dated notes below.
 
 ## Native authoring contract
 
@@ -75,6 +76,25 @@ not palette IDs such as `Category|Localized title`. The tested Chinese editor
 returned localized node/pin type labels in topology, while native DSL used
 stable source references and English pin-type spelling. The old Chinese-editor
 Python DSL limitation is not a blanket 5.9 native-DSL limitation.
+
+### Read the actual control flow, not just successful compilation
+
+A 2026-11-16 packaged input test found an analog-input tail outside the intended
+position branch in the canonical graph. It compiled, but sent keyboard and
+gamepad movement together before the threshold. A no-value `(return)` also read
+back as an empty branch; it did not establish the intended early exit.
+
+For this shape, move the sequential tail into a small function and call it as
+the terminal action of an explicit guard. Recheck state after an earlier branch
+can change it; independent guarded calls prevent a checkpoint/menu transition
+from continuing into the route driver in the same tick. Read the compiled
+canonical graph and inspect every condition, continuation and side-effecting
+call, then sample runtime input/state. This is a demonstrated authoring pitfall,
+not a claim that all multi-statement branches or all return forms are broken.
+
+Never weaken production movement, grant lives or teleport the player to make
+an input acceptance test pass. Retain failed traces and distinguish a test
+driver correction from a gameplay fix.
 
 ## Official async Python replaces the old batching pattern
 

@@ -4,7 +4,7 @@
 比较安装为 5.8.4 / CL 58902052。本页对应该构建和插件配置，不是全部 UE 5.9
 发布功能，也不是 UE 5.8 编辑器回归结论。
 
-实时发现 **98 个 toolset、1,803 个工具**。这是注册数量；仅下表代表路径完成
+2026-11-11 实时发现 **98 个 toolset、1,803 个工具**。这是注册数量；仅下表代表路径完成
 实测，不能称为 1,803 项测试通过。大量工具只是迁移模块、命名或实现，不能全算
 新增。原始 schema、调用结果及机器路径存于忽略的 `.codex/session/`。
 
@@ -103,6 +103,30 @@ PIE。首次冷启动曾在 PSO 创建收尾耗时超过 45 秒的测试 deadlin
 导出 960×540 图、环境 JSON、60 帧/2 秒 frame/game/render/GPU 分布，返回 0。
 该截图不含 UMG，且采集会临时冻结世界；短时、限帧样本不代表整关帧预算。路线及
 状态副作用见 [完整游戏制作](game-production.md)。
+
+## 2026-11-16：菜单、存档、事件和插件补验
+
+后续在同一引擎构建补齐普通 UMG 菜单、共享 Manual MVVM、FieldNotify 通知、
+版本化存档、设置草稿和真实 Sequencer Trigger。HUD/菜单使用同一玩家持有的 VM；
+过场标题与声音由 frame 6/45 的事件轨道触发，PIE 自然完成和提前跳过分别检查。
+
+| 本轮范围 | 取得的证据 |
+|---|---|
+| 最终独立包完整路线 | 正式 key mapping、双跳、真实落地检查点、胜利保存；3 命/6 金币，55 项检查，退出 0 |
+| 菜单与重开 | 虚拟 Slate 用户操作真实控件，OpenLevel 两次初始化，63 项跨初始化检查；修复 QA WIC 焦点延迟到 GC 释放的 ensure |
+| 设置与跨进程存档 | 写进程 121 项、读进程 114 项检查；同包/同 UserDir/不同 PID，实际设置与主档哈希一致；保存退出走产品 API |
+| 退出不保存 | 全新 UserDir、真实控件修改未应用画质草稿后点击退出；18 项检查，产品退出 0，主档仍不存在 |
+| 存档损坏与恢复 | 11 项 codec/策略 Automation、12 组真实磁盘/API（134 断言）；备份、拒写、未来版本及真实写失败分别验证 |
+| 过场 teardown | 最终包 Intro 中定时请求退出，phase=0/EndPlay 记录及自然退出 0；单列为生命周期测试 |
+| Canvas 相关插件 | 新增两个 Annotation owner 后共 100 toolsets；顶层 70 项由 66 direct 和 4 meta 组成；6 项 Bridge 读取、临时标注 CRUD/聚合与恢复通过 |
+
+Canvas 计数来自启动完毕后的新 discovery，不与旧 1,803 简单相加；客户端复用
+启动期 inventory 曾只见 4 项，`reinitialize()` 后恢复完整清单。插件作用、端点、
+首次启动 Python 依赖安装和具体读取/标注边界见
+[MCP / Canvas 插件](ue-5.9-mcp-canvas-plugins.md)。未验证 Canvas 生成、实际
+GBuffer/MRG 渲染、CommonUI、全部 DPI/设备或 UE 5.8 live 回归。详细工作流见
+[UI](ue-5.9-ui-workflows.md)、[存档/设置](ue-5.9-game-systems.md) 和
+[独立包验收](game-production.md#后台独立包的输入存档与退出证据)。
 
 ## 已确认问题与未测部分
 

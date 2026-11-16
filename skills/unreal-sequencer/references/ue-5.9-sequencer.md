@@ -1,9 +1,10 @@
 # Sequencer in UE 5.9 Preview
 
 Live checked on 5.9.0 Preview, CL 60351404. This page records background
-asset authoring and API discovery in an isolated test project. The camera
-helper's checks do not open a timeline or evaluate a game world; runtime and
-render acceptance require their own evidence.
+asset authoring, API discovery and the separately identified runtime checks
+in an isolated test project. The camera helper's checks do not open a timeline
+or evaluate a game world; the 2026-11-16 Trigger-event pass adds the runtime
+evidence below. Render acceptance still requires its own evidence.
 
 The second pass added read-only rig hierarchy, native reference keys, four
 Sequence Validator rules, and official Python MRQ queue / MRG topology reads.
@@ -25,7 +26,7 @@ Discover these live toolsets and describe each called tool:
 | Binding tracks and names | `MovieSceneBindingExtensions` |
 | Tagged deferred camera binding | `MovieSceneSequenceExtensions.AddEmptyBinding`, `MovieSceneBindingTagExtensions.TagBinding`, `MovieSceneSequenceExtensions.FindBindingsByTag` |
 | Camera-cut binding | `MovieSceneSectionExtensions.SetCameraCutBinding` (authored and read back in the camera pass) |
-| Event sections and Director endpoints | `MovieSceneEventTrackExtensions`, `AnimationAssistantToolset.SequencerDirectorToolset`; see the unexecuted routes below |
+| Event sections and Director endpoints | `MovieSceneEventTrackExtensions`, `AnimationAssistantToolset.SequencerDirectorToolset`; simple bound Trigger endpoints authored, compiled and exercised below |
 | Section time mapping and reusable template binding | `MovieSceneTimeWarpExtensions`, `TemplateSequenceEditorSubsystem`; schema/source review only |
 | Active timeline, playback and UI | `LevelSequenceEditorSubsystem`; many methods still require an open Sequencer |
 | Control Rig | Discover `ControlRigSequencerEditorLibrary` and `ControlRigTools`; presence does not validate a particular rig operation |
@@ -181,36 +182,122 @@ only its own delegates, input mapping and HUD; normal gameplay exits keep
 their restoration. The scope-only change compiled/saved and passed 13 PIE
 lifecycle assertions. The rebuilt Development package subsequently returned 0
 for exit during Intro (1 second), after natural completion (12 seconds) and
-through the root launcher (5 seconds). Packaged full gameplay/restart was not
-exercised. A separate CSV/screenshot instrumented run returned 777003 after
+through the root launcher (5 seconds). At that stage, packaged full gameplay/
+restart was not exercised; the 2026-11-16 follow-up is recorded below.
+A separate CSV/screenshot instrumented run returned 777003 after
 clean game-log shutdown; keep that Preview limitation in the
 [core audit](../../unreal-engine-mcp/references/ue-5.9-preview-audit.md).
 Read the [teardown observation](runtime-acceptance.md#ue-59-teardown-observation)
 for the crash, ownership boundary and independent shutdown cases. This does
 not forbid an owner from stopping/restoring its player before tearing it down.
 
-## Event endpoints, TimeWarp and TemplateSequence: discovered routes
+## Bound Trigger events: title and audio cues
 
-The 2026-11-15 schema/source review found the routes below. None was executed
-by that review; do not add them to the camera helper's passed checks.
+The 2026-11-16 StarHop pass authored and compiled two Director endpoints with
+a typed player input, each calling a parameterless gameplay handler, on a
+player-bound Trigger track, then exercised natural playback
+and an early Enter skip in PIE. These are separate results from the camera
+helper's curve checks and the earlier schema-only event review.
 
-- **Events:** `MovieSceneEventTrackExtensions` creates Trigger and Repeater
-  sections. `SequencerDirectorToolset.AddEventKey` supplies a complete simple
-  endpoint/event/key route, so endpoint creation is not a missing native domain.
-  Its installed implementation accepts a **Trigger** section belonging to the
-  sequence, uses the reflected UFUNCTION name rather than its display name,
-  and converts its display-rate frame to tick resolution. It does not wire a
-  Repeater. It supplies **no payload values**: target arguments default-construct
-  and produce a warning. Use `GetOrCreateDirectorBlueprint` plus discovered
-  Blueprint tools for an explicit-argument endpoint; this is still an untested
-  authoring route. Explicitly choose `bCallInEditor` instead of accepting the
-  source default true. Verify endpoint ownership, arguments, key/range and a
-  separate Director Blueprint compile, then count actual runtime calls across
-  the relevant play/skip/reverse/loop paths. A key or successful authoring call
-  does not prove firing. The same toolset's dynamic resolver and condition
-  endpoints require an authored function body and compilation; an empty entry
-  does not establish a functioning binding or condition. No timeline was opened
-  to establish a background workflow for these routes.
+### Author a typed binding and endpoint
+
+1. The player binding was created with official Python
+   `MovieSceneSequenceExtensions.add_possessable(sequence, temporary_player)`.
+   Verify its possessed-object class is the intended generated player class;
+   the camera helper's untyped empty binding does not establish this contract.
+   Remove only the authoring actor in `finally` and compare the level actor
+   set before/after. This pass retained 122 actors with no temporary player.
+2. Reacquire the binding through native `GetBindings` and match its possessed
+   class before tagging it `StarHop.IntroPlayer`. Do not serialize a reflected
+   GUID with `str(binding.binding_id)`: this build produced a Struct debug
+   representation, and `TagBinding` rejected it. Reuse the existing nonzero
+   native proxy; the failed tag call does not justify creating another binding.
+3. Add `MovieSceneEventTrack` to that binding with
+   `MovieSceneBindingExtensions.AddTrack`, then
+   `MovieSceneEventTrackExtensions.AddEventTriggerSection`. Bound the section
+   to the sequence's display-frame range, here `[0,120)` at 30 fps. Discover
+   the **event track's** property schema, then set its
+   `bFireEventsWhenForwards=true` and `bFireEventsWhenBackwards=false`;
+   these direction properties belong to the track, not the section.
+4. Call `SequencerDirectorToolset.AddEventKey` with the explicit sequence,
+   Trigger section, reflected function name, display-rate frame and
+   `bCallInEditor=false`. The successful completion used the intended player
+   Blueprint's CDO as the authoring `boundObject`: `OnIntroTitleCue` at frame 6
+   and `OnIntroAudioCue` at frame 45. The resulting Director graph has a typed
+   player input and calls the handler on that input. A parameter named
+   `Default__BP_StarHopPlayer_C` is not a reason to call the CDO at runtime;
+   runtime binding supplies the live player.
+5. Obtain the Director Blueprint reference through `GetOrCreateDirectorBlueprint`,
+   then read that asset with `BlueprintDslToolset.Read`. Verify both
+   typed endpoint calls, compile the Director separately with warnings as
+   errors, and save the intended sequence. This pass completed those steps;
+   successful key creation alone would not establish a working event.
+
+### Bind the live player and gate side effects
+
+On the newly created playback actor, bind both the camera and the current
+gameplay player before `Play`. The exercised player route is:
+
+```lisp
+(`LevelSequenceActor.SetBindingByTag` sequenceActor "StarHop.IntroPlayer"
+  (`|MakeArray` self :!type "Actor Object Reference") false)
+```
+
+The tag belongs to the typed possessable in the sequence; the override belongs
+to this `LevelSequenceActor`. Recreate it for each new playback owner. Retain
+the player/actor references and configure completion and delegates before Play.
+
+Both handlers require `Phase == Intro` and an individual `not Fired` flag.
+Set that flag before incrementing its counter or applying the side effect.
+The title handler updates HUD text; the audio handler invokes `PlaySound2D`
+using the current master volume. Reset flags and counters only when starting
+a new intro. Direction flags and `bCallInEditor=false` are authoring settings;
+the phase/once guards also protect callbacks arriving after a gameplay exit.
+
+`FinishIntro` first sets its restoration guard, removes its OnFinished/OnStop
+delegates, and then stops/restores the still-owned player and restores gameplay.
+Removing delegates before Stop prevents re-entry through OnStop. Keep the
+earlier EndPlay fix: teardown removes this owner's delegates, input mapping
+and widgets without issuing another Stop/RestoreState. An object passing
+`IsValid` can already have torn-down MovieScene internals. This cue integration
+retained that boundary; it does not make EndPlay a safe second restore path.
+
+### Runtime evidence and limits
+
+| Case | Observed result |
+|---|---|
+| Natural completion snapshot | Playing phase, title counter 1, audio counter 1, game unpaused |
+| Before early skip | Intro phase, title 1, audio 0, movement disabled |
+| Real Enter input through `InputToolset.ApplyInput`, then 4.5 seconds of waiting | Playing phase, title 1, audio still 0, game unpaused, Walking movement |
+| Repeated FinishIntro and both cue handlers after skip | Snapshot unchanged; no late or duplicate side effects |
+
+Assert the pre-skip phase and counters, rather than assuming a fixed sleep
+always lands between keys. Here the Enter test used a 0.45-second initial
+wait and observed the required window; the later wait exceeded the four-second
+sequence duration. A direct call to FinishIntro alone would not validate the
+Enter input route. The three early-skip assertions passed; the natural-play
+counter values were collected in a separate post-completion snapshot.
+
+These counters verify handler execution and suppression, not audio audibility
+or a rendered title. Reverse playback, looping, editor scrubbing, Repeater
+events, payload arguments and MRQ output were not covered by this pass.
+The subsequent Windows Development package also passed natural cue-count
+checks during complete mapped-input gameplay, menu restart and save/load
+travel. A separate one-second intentional exit retained Intro-phase samples,
+executed EndPlay and exited with code 0 without a runtime error or ensure.
+Keep that narrow teardown case separate from completed gameplay and from the
+PIE early-skip evidence; a timer-driven exit is not a tested menu button.
+`AddEventKey` still expects a Trigger section, uses reflected UFUNCTION names,
+and converts display frames to tick resolution. It supplies no payload values:
+target arguments default-construct and produce a warning. For explicit
+arguments, dynamic resolvers or conditions, discover the Director/Blueprint
+route, author a real body, compile and add a separate runtime test.
+
+## TimeWarp and TemplateSequence: discovered routes
+
+The 2026-11-15 schema/source review found the routes below. They were not
+executed in the camera or Trigger-event passes.
+
 - **TimeWarp:** discover the section's supported time-warp contract before
   `SetSectionPlayRate` or `SetCustomTimeWarp`. Sections without a time warp reject
   the operation. A rate of 0 is represented as FixedTime; changing fixed/custom

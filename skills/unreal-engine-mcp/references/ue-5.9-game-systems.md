@@ -2,8 +2,10 @@
 
 用于自动化测试、GAS、数据、网格碰撞，以及存档/设置/本地化任务。先读
 [版本审计](ue-5.9-preview-audit.md)；完整玩法串联见 [game-production](game-production.md)。
-本页依据 2026-11-15 目标编辑器暴露的 full schema，不是与 5.8 的新增 API 差分。
-本轮仅有 schema 与只读状态检查；下面的新制作链尚未完成写入、编译或 runtime 验收。
+本页依据 2026-11-15 目标编辑器的 full schema，以及 2026-11-16 的存档/设置实测，
+不是与 5.8 的新增 API 差分。本轮已取得普通存档/设置的 PIE 读回与关卡旅行、
+11 项 Native Automation、新封装的 12 组真实磁盘/API 验证，以及同一最终独立包
+的跨进程保存/读回与正常退出。其余制作链按各段证据分别验收。
 每次执行仍须 fresh identity、目标绝对工程路径与当前 schema；机器证据放 ignored session。
 
 ## Automation：选择自己的测试并取得完整结果
@@ -29,6 +31,22 @@ Frontend 相同的 automation controller/worker；发现和运行都可能异步
 
 验收遵循 [Automation.Scope](runtime-acceptance.md)：比较测试前后的 Actor、PIE、选择、页签和
 dirty；不靠 Save All 或清 dirty 隐藏副作用。工具单测、资产编译、玩法 runtime 分别计数。
+
+本构建原生 automation 测试的 flags 是强类型 `EAutomationTestFlags`，组合 mask
+为全局常量 `EAutomationTestFlags_ApplicationContextMask`，不是枚举成员：
+
+```cpp
+constexpr EAutomationTestFlags Flags =
+    EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter;
+```
+
+本轮 StarHopRuntime 首次 BuildPlugin 使用旧式 `constexpr uint32` 与
+`EAutomationTestFlags::ApplicationContextMask`，实际报 C2838/C2065（mask 不是枚举成员）
+及 C2678/C2440（测试宏不能用 uint32 完成强类型运算/返回）。安装头文件
+`Misc/AutomationTest.h` 声明 `enum class`、`ENUM_CLASS_FLAGS` 和上述全局 mask。
+改成所示写法后，第二次 BuildPlugin 完成并返回 ExitCode=0；随后目标编辑器发现并
+执行了下文 11 项测试。flags 允许的运行上下文不是已经测试过的上下文，也不能据此
+推导 UE 5.8 编译兼容。纯 codec 通过仍不能替代文件 I/O、真实对象反序列化或重启。
 
 ## GAS：能力作者、属性发现与真实 ASC 观测分开
 
@@ -123,11 +141,113 @@ quality MinLOD setter 仅合并已列出的覆盖，保留未列出的质量档�
 ## 存档、用户设置、重映射与本地化
 
 SaveGame 的版本迁移、槽位、缺失/损坏默认值及异步回调放在普通 Blueprint/C++ 运行模块；
-写完需真实 save → load，并跨进程重启核验。用户设置用实际 GameUserSettings/项目设置对象，
-核对 apply/revert、重启持久化和目标设备；本轮未发现可替代这些业务模块的专用 MCP owner。
+写完需真实 save → load，并跨进程重启核验。本构建未发现可替代这些业务模块的专用 MCP owner。
+2026-11-16 的普通 SaveGame 用例读回了保存成功、关卡旅行后的检查点/金币 ID 与设置，
+且已收集金币没有重生；检查点由 fixture 移动角色触发，不能算完整玩家路线或跨进程验收。
+
+### 损坏保护必须在原生反序列化之前
+
+此次把隔离 QA 槽替换为普通损坏字节后，直接 `LoadGameFromSlot` 进入原生反序列化，
+触发 `UnrealNames` assertion 并使编辑器退出。`IsValid`、CastFailed 或返回值判断都在
+调用之后，无法拦截这类崩溃；不要把任意坏字节反复送入正在使用的编辑器。
+
+需要防损坏时，可在**项目 Runtime 插件**内提供 BlueprintCallable 存档库，以正式
+`SaveGameToMemory` / `SaveDataToSlot` / `LoadDataFromSlot` / `LoadGameFromMemory`
+完成序列化和 I/O。这是随游戏构建的业务逻辑，不是 MCP bridge；不增加远程控制端点，
+不修改引擎，也不把项目插件的函数冒充 Epic 内置工具。重载后仍需发现其实际 Blueprint schema。
+
+- 在调用 `LoadGameFromMemory` 前检查封装 magic、封装/业务版本、固定头长度、声明总长、
+  项目类白名单及 header/body CRC。先做溢出安全的长度运算和大小上限检查，再切片、分配。
+  Windows generic slot 可在读取前检查文件大小；其他平台是否能预检须按实际 save system 确认。
+  本构建写出的 GVAS version 为 3，不能仅凭外层版本假定任意引擎 payload 都可读。
+- CRC 用于意外损坏检测，不是认证或完整 GVAS 结构校验；校验有效但故意构造的畸形 payload
+  仍可能伤及原生读取器。只验 GVAS 前缀的 codec 不可宣称能安全反序列化任意输入。
+  读出后还要核对真实类、实际业务版本及字段值域；版本不一致不得接纳为当前数据。
+- Load 应自行检查主档与备份，不要用外层 `DoesSaveGameExist(primary)` 跳过“主档丢失、
+  备份仍在”的恢复。区分 Missing、Loaded、RecoveredBackup、Invalid 与 Unsupported；
+  双方均 Missing 可创建新档，Invalid/Unsupported 不能当作 Missing。
+  明确识别的未来封装/业务版本不能降级回旧备份后再覆盖。恢复只读，不自动改写源文件。
+- 轮换备份前确认旧主档确实能加载；**CRC 有效不等于可恢复**。主档封装有效但真实类型/
+  版本核验失败时，不能把它覆盖到刚恢复的有效备份。保留可信旧档，必要的备份写入失败则停止。
+  有旧文件却主档与备份都不可读时保持写保护；未来格式也应在 Save 入口拒绝，而不只依赖蓝图布尔位。
+- 用真实写入返回值和回读一致性判定成功。内存快照、磁盘可恢复检查点、最近保存结果分别记录；
+  保存失败不能显示“已保存”，也不能因为内存已设 `bHasCheckpoint` 就启用会重新读盘的 Load。
+  失败保留原数据并显示状态；已有可恢复检查点不应仅因一次设置写入失败而丢失其身份。
+
+验证分为 codec、真实槽 I/O、原生对象读回、关卡旅行和独立进程。隔离槽覆盖缺失、截断/CRC
+破损、备份恢复、双方破损、未来版本、主档仅封装有效但不可加载、真实写失败；再以相同
+用户数据目录启动第二个进程读取。fixture 字节往返不算对象反序列化通过，PIE 旅行不算重启。
+
+### 本轮存档验证结果
+
+2026-11-16，在 UE 5.9 Preview / CL 60351404 目标编辑器运行
+`StarHop.Save.Codec.*` 9 项和 `StarHop.Save.Policy.*` 2 项 Native Automation，
+全部为 Success：passed=11、failed=0、skipped=0，各项 errors/warnings 均为空。
+其中 codec 覆盖字节往返、截断、头/CRC、声明长度、大小上限、未知版本与非法槽名；
+policy 覆盖 16 种主档/备份状态组合，以及实际可加载性对备份轮换资格的影响。
+这些是纯内存 codec/策略测试，不调用真实槽或原生 SaveGame 反序列化。
+
+随后独立磁盘 runner 通过 12 组案例；每组使用全新 `StarHop_DiskQA_*` 槽，
+通过正式插件 API 保存/加载真实 SG_StarHop 对象，并比较全部业务字段及文件字节：
+
+| 组数 | 真实磁盘/API 场景与结果 |
+|---|---|
+| 2 | 缺失主/备份返回 Missing 且不落盘；两次保存/加载字段一致，第二次备份等于旧主档 |
+| 2 | CRC 破损主档、有备份但缺失主档：均只读恢复备份；之后重建主档仍保留有效备份 |
+| 2 | 双方无效、主档无效且无备份：加载 Invalid、保存 false，原有哈希不变 |
+| 3 | 未来封装、未来业务版本、当前主档配未来备份：保存均拒绝且哈希不变；未来主档不回退，当前主档仍可读取 |
+| 1 | 仅将已验证 payload 的外层业务版本改为 0：实际 schema=1 导致一致性拒绝，恢复并保留好备份后成功重建主档 |
+| 2 | 精确 QA 主档或备份设置 Windows 只读属性：真实写入返回 false；主档受保护时先保留旧档备份，备份受保护时两份均不变；恢复主档属性后保存成功，恢复备份属性后主档仍可读取 |
+
+该 runner 共 134 条断言通过、0 失败，API 完成状态无 unknown；两处只读属性均恢复
+原值，21 个本轮创建的 QA 文件在证据归档后精确清理。每次 API 调用前后保留大小、
+SHA-256、属性及字节副本，测试前后 PIE/dirty 状态一致。未来版本及版本不一致 fixture
+只改已验证外层头和头 CRC，原始序列化 body 不变；CRC 破损 fixture 不修复其 body CRC，
+测试脚本均调用封装入口，没有绕过封装把坏文件直接送入原生读取器。
+
+以上损坏/恢复结论来自同一编辑器进程中的真实磁盘/API 测试，普通存档的早期 PIE
+旅行证据另存。随后完成 Windows Development build/cook/package，并在同一包上
+完成两个独立进程：第一进程以正式输入到达检查点，经真实菜单控件修改/应用设置，
+再点 Save & Quit；第二进程复用同一隔离 UserDir，经 Load Checkpoint 按钮触发
+OpenLevel，恢复位置、生命和已收集金币，继续接受移动输入。两进程都自然退出 0，
+运行 exe 与 PAK/UTOC/UCAS 哈希相同，写后/读前/读后主档 SHA-256 一致；
+该包清单不包括每个散装 DLL/文件。
+
+实际保存与运行读回均为音量 0.95、画质 3、检查点有效、4 金币、3 条命，金币 ID
+为 0/1/7/9；已收集的四枚不再出现。测试还读回实际音量和 scalability，而非只看
+SaveGame 字段。写进程 121 项检查通过；读进程跨两次 Pawn 初始化共 114 项检查
+通过，最终 Pawn 的 result=73，不把不同初始化的计数混为一条。原始清单、运行
+结果和哈希证据留在本轮 ignored session；损坏档恢复仍未在每个打包平台重跑。
+
+### 设置草稿与正常退出
+
+用户设置用实际 GameUserSettings/项目设置对象，区分 pending 与已应用值；Apply 才更新运行
+设置并保存，Cancel 恢复草稿，Defaults 是否立即生效按产品约定。读取实际 scalability 等
+运行值，再检查重启持久化，不能只读 SaveGame 字段。PIE 的 `SaveSettings` 可写编辑器使用的
+settings ini；测试前记录并恢复本轮改变的设置，独立包使用隔离的用户数据目录。
+
+产品 SaveAndQuit 不依赖 `Automation SoftQuit`：它是非 Shipping 的开发命令，经 automation
+队列处理，裸 `SoftQuit` 也不符合该命令前缀。项目可提供 `RequestGracefulExit()` 调用
+`FPlatformMisc::RequestExit(false)`，返回值仅表示已请求，进程退出需另验。
+该函数先检查游戏线程、非 commandlet、`IsRunningGame()`；后者允许独立游戏及编辑器
+`-game`，拒绝同进程 PIE。不要用 `FApp::IsGame()` 保护编辑器，PIE 也会使它为 true。
+保存成功再请求退出；失败保持菜单并提供明确的“退出且不保存”动作，不修改被保护的槽。
+PIE 中函数拒绝退出须如实处理，不得为完成退出测试关闭整个编辑器。
+
+本轮启用插件后的 PIE smoke 已通过：自然过场进入 Playing，标题/音效 handler 计数
+各为 1，ViewModel 有效，封装槽处于可写状态；`RequestGracefulExit()` 返回 false，
+编辑器继续响应后续调用，最后正常 StopPIE。这个结果验证了 PIE 退出保护和本轮集成，
+不代表独立游戏退出成功，也不把“可写”布尔值当作保存完成。
+
+后续独立包已分别验证两个产品退出按钮。Save & Quit 在保存成功后自然退出；
+Quit Without Saving 从全新隔离 UserDir 打开菜单，实际控件改变 pending 画质但
+不 Apply，点击退出后委托只执行一次、进程退出 0，外部核对主档仍不存在。
+这项 18 检查的用例只覆盖无旧档情形；带旧档时还应核对主/备份文件未被修改。
+
 ConfigSettingsToolset 作者项目/编辑器配置并可能保存 Default*.ini/.uproject，不等同玩家设置存档。
 输入重映射接入正式 Enhanced Input 用户设置链：冲突/取消/恢复默认值、保存与下次启动都测。
-MCP action 注入绕过 IMC，不证明映射；另用真实 key 输入和实际 UI 路由验收，见 game-production。
+MCP action 注入绕过 IMC；key 注入进入游戏输入但仍绕过 Slate。映射、UI 点击和焦点分开验收，
+见 [UI 工作流](ue-5.9-ui-workflows.md) 与 game-production。
 
 本地化已有原生 `EditorToolset.StringTableToolset`，不能记为完全无工具：Create/SetEntry 或
 ImportFile 作者源文本，ListKeys/GetEntry 回读，GetTableId/GetNamespace 核对标识，Diff 比较候选。

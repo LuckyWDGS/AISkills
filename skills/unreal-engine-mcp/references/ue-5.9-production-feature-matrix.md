@@ -1,9 +1,11 @@
 # UE 5.9 Preview：生成、动画、渲染与 Web 功能接入矩阵
 
-核对日期：2026-11-11。目标为 **5.9.0 Preview / CL 60351404**；安装对比为
+基础核对日期：2026-11-11；Canvas 补验日期：2026-11-16。
+目标为 **5.9.0 Preview / CL 60351404**；安装对比为
 5.8.4 / CL 58902052。官方 [Preview notes][notes] 标注更新日期 2026-11-09，
 [MegaJam 公告][announcement] 同日发布。这是 Preview 的功能和当前安装验证，
-不能外推为正式版、其他平台或 UE 5.8 回归结果。
+不能外推为正式版、其他平台或 UE 5.8 回归结果。未另注日期的实例状态属于
+2026-11-11 的审计，不能代表后续进程或插件配置。
 
 读取本页用于判断“新功能能否进入实际任务”。已验证的原生编辑器操作见
 [实测总览](ue-5.9-preview-audit.md)；共享 client 能动态调用注册 schema，
@@ -16,15 +18,19 @@
 3. **当前 editor 注册 schema**才说明本实例的调用合同；重新启用插件/重启后重新发现。
 4. **读、写、编译、视觉、runtime、打包**分别记录。读取 CVar 或创建资产不算效果验收。
 
-本轮只读发现仍为 98 个 toolset。Canvas、AnimGen/Kimodo、Forge、Fab、
-DynamicWind、Lumen、Wasm 没有专属 live toolset；这只限定当前实例。
+2026-11-11 只读发现为 98 个 toolset，当时 Canvas、AnimGen/Kimodo、Forge、Fab、
+DynamicWind、Lumen、Wasm 没有专属 live toolset；这只限定该次实例。
 尤其 Fab MCP 已有官方公告，不能根据本机未注册推导“UE 5.9 没有 Fab MCP”。
+2026-11-16 启用 Canvas 相关插件的实例刷新目录后为 100 个 toolset，增加两个
+Annotations owner；顶层另有 66 个直接工具和 4 个 meta-tools。目录有重叠暴露，注册
+数量不表示执行覆盖率。插件分工、缓存刷新、
+实际读写与未测范围见 [MCP / Canvas 插件](ue-5.9-mcp-canvas-plugins.md)。
 
 ## 功能与当前控制边界
 
 | 功能 | 5.8 → 5.9 安装/官方差别 | 当前实例证据 | 可采用的路线及本轮验收 |
 |---|---|---|---|
-| Unreal Canvas | 官方新增 Experimental 工作空间；本安装新增 Annotations、Bridge、Graph 三包 | 三包均 discovered、enabled=false；无 Canvas schema | 源码有注释/场景采集/MRG 等工具候选；未启用、未运行 sidecar、未生成内容 |
+| Unreal Canvas | 官方新增 Experimental 工作空间；本安装新增 Annotations、Bridge、Graph 三包 | 2026-11-11 三包 enabled=false；2026-11-16 Bridge/Annotations 已启用，直接工具和两个 Annotation owner 已发现，sidecar v0.21.0 ready | 六项 Bridge 读取及 Annotation scratch 创建/修改/读回/gather/删除通过；前端未 attach，远端目录为空；未验渲染、图工作流或生成内容，详见[插件实测](ue-5.9-mcp-canvas-plugins.md) |
 | AI 动画 | `AnimGen` 两版本已有；新增 `UAFAnimGen`、`AnimGenOffline`、`Kimodo` | 四包均未启用；AnimationAssistant 的 SequencerDirector 工具不等于文本生成 | 先核对模型/骨架/依赖，再查启用后的公开 Python 或原生 schema；未下载、未生成、未重定向 |
 | Forge | 官方定义为编辑器中的一组 **web-based designer tools** | 当前安装未发现同名插件；无同名 live toolset | 先定位具体工具、入口和服务；目前没有可确认的自动化合同，不能发明 `Forge.*` 调用 |
 | Fab 目录/库/安装 MCP | 官方公告新增目录搜索、库浏览、安装免费或已购资产 | 当前无 Fab toolset，`GetPluginInfo("Fab")` 明确未找到；旧 5.8 商店插件存在，5.9 安装无同名描述文件 | 先解决当前构建的官方集成/登录，再发现 schema；本轮未登录、检索、购买或安装资产 |
@@ -72,16 +78,23 @@ OpenAI key。独立注释和采集工具本身不等于外部生成调用。
 - `UnrealCanvasBridge`：MRG 与媒体、网格操作等桥接候选，需要 MCP 插件。
   `UnrealCanvasGraph` 提供原生 Slate/EdGraph 客户端、文档模型、导入缓存和预览。
 - **Canvas server** 拥有执行和存储；插件客户端不是完整服务。设置支持已有本地
-  server builds，也可选择匿名 HTTPS Artifactory builds；后者为空时不发请求。
+  server builds，也可选择匿名 HTTPS Artifactory builds；后者为空时不发 catalog 请求。
+  这不涵盖 Python 依赖安装或节点联网；启动安装边界见上述插件参考。
   实际启动 server 可使用临时端口，不能把回退 `localhost:7777` 当成当前连接地址。
 - 模型根提示包含 SAM2、DepthAnything、VGGT、LangSAM、DexiNed、pose-fit 等，
   路径提示不说明权重已下载、可运行或许可已满足。
 
-进入实际 Canvas 任务时：先限定要用的功能和插件，再核对依赖、现有 server、
-版本和模型；如需重启，保护当前任务和未保存资产。重连后先查 fresh identity、
-live schema 和 server service registry，再选择 provider。只为目标步骤提供所需
+2026-11-16 的插件状态、直接 MCP 工具读取、临时标注生命周期及 sidecar ready
+已有专项证据，见 [MCP / Canvas 插件](ue-5.9-mcp-canvas-plugins.md)。启动 slow task
+期间缓存的目录曾只含四个 meta-tools；刷新 client 后恢复完整发现，不能将早期
+目录当作工具缺失。前端未 attach 时的零项远端目录与 UE 侧直接工具是不同注册面。
+
+进入实际 Canvas 任务时：先限定功能和插件，核对该步骤的依赖及需要连接的 server；
+如需重启，保护当前任务和未保存资产。重连后先查 fresh identity 和 live schema。
+只有调用生成模型的步骤才继续核对模型、service registry 与 provider。只提供所需
 认证，不把 key、模型缓存或服务运行产物写进 skill 仓库。采集、生成、导入资产
-绑定与最终画面分别验收。当前审计没有执行上述启用/下载/生成步骤。
+绑定与最终画面分别验收。2026-11-11 审计没有启用或启动服务；2026-11-16 补验
+覆盖启用后的局部读写与本地 sidecar 启动，没有执行模型生成或渲染验收。
 
 主要安装源码（均相对 `Engine/`）：
 
@@ -235,10 +248,11 @@ SDK、构建、发布或运行 Web 包。
 
 ## 本页验证记录与使用约束
 
-本轮已收集：当前 toolset 清单及选定完整 schema、插件 discovered/enabled 状态、
+2026-11-11 已收集：当时 toolset 清单及选定完整 schema、插件 discovered/enabled 状态、
 上述六个渲染 CVar、两版精确文件存在/哈希、所引用安装源码、官方 notes/公告
 正文与 SDK/project 只读检查。没有批量启用插件、改 shader 项目开关、安装模型、
 启动外部服务或修改引擎。运行记录和绝对路径保存在忽略的 `.codex/session/`。
+2026-11-16 Canvas 补验另见上述专项链接；它不更新其他功能的旧日期状态。
 
 独立样例中的参数材质、MI 和短寿命 CPU Niagara burst 可以验证现有 MCP 作者
 能力；它们不验证 Canvas/AI 动画/Fab/World Cache/AVBOIT/Wind/Web 服务。

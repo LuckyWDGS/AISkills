@@ -61,10 +61,14 @@ Read [the 5.9 audit](references/ue-5.9-preview-audit.md) for a 5.9 task, or the
 | `list_toolsets`, `describe_toolset`, `call_tool` | 5.8 search mode |
 | Qualified tools directly in `tools/list` | Native discovery, including pagination |
 
-The client supports all three without changing editor settings. It validates
-required and unknown argument names before dispatch and treats `isError=true`
-as failure. A missing official domain may mean its plugin is disabled: inspect
-the installed descriptor and dependencies before calling it an MCP gap.
+The client supports all three without changing editor settings. Resolved
+toolset calls validate required and unknown argument names before dispatch
+and treat `isError=true` as failure. Search mode can also expose bare plugin
+tools alongside the meta-tools in `tools/list`; they need no invented owner.
+Use the [direct-tool route](references/ue-5.9-mcp-canvas-plugins.md) for those
+names rather than forcing them through the `--toolset` examples below.
+A missing domain may mean a stale inventory or disabled plugin: refresh
+discovery and inspect the descriptor/dependencies before calling it an MCP gap.
 
 Before the first operation in a domain:
 
@@ -89,8 +93,12 @@ a tool error or a timed-out write.
 
 Disk schemas are scoped to the current editor process/instance and server
 build as well as its inventory. An unidentifiable instance uses memory only.
-Use `--refresh-schema` after an in-process plugin or tool implementation reload;
-the same names and counts do not prove that argument schemas stayed unchanged.
+After startup completes, late plugin registration or an in-process reload,
+refresh both `list-tools` and `list-toolsets` with `--refresh-schema` or
+`--no-cache --new-session`; a held client can use `reinitialize()`. A reused
+session can retain an early inventory even in the same PID. `--no-cache` alone
+does not discard that session inventory. The same names and counts do not prove
+that argument schemas stayed unchanged.
 
 ## Transport routing
 
@@ -168,6 +176,7 @@ Annotation-only work does not justify PIE or whole-graph rearrangement.
 | 5.9 character AI, Behavior Tree / Blackboard / tasks, animation and runtime observability | [Gameplay AI / animation](references/gameplay-ai-animation.md) |
 | 5.9 MVVM HUD, CommonUI menus and UMG/Slate focus or lifetime diagnosis | [UI workflows](references/ue-5.9-ui-workflows.md) |
 | 5.9 data-driven gameplay, GAS inspection, sockets/physics, saves/settings/localization and scoped automation | [Game systems](references/ue-5.9-game-systems.md) |
+| 5.9 Unreal MCP versus MCP Client, Metadata, Canvas Bridge/Annotations, direct-tool discovery and plugin checks | [MCP / Canvas plugins](references/ue-5.9-mcp-canvas-plugins.md) |
 | 5.9 Canvas, AI animation, Fab/Forge, Lumen/OIT/wind and Web target evidence/dependencies | [Production feature matrix](references/ue-5.9-production-feature-matrix.md) |
 | 5.9 registered capability overview, measured improvements and remaining gaps | [5.9 audit](references/ue-5.9-preview-audit.md) |
 | What changed from 5.8 skills, callable domains lacking helpers and evidence levels | [Tool coverage](references/ue-5.9-tool-coverage.md) |

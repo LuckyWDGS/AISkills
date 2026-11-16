@@ -1,15 +1,17 @@
 # UE 5.9 MCP：技能升级与尚缺流程
 
 针对 5.9.0 Preview / CL 60351404；对照 5.8.4 / CL 58902052 和保留的
-5.8 技能基线。实时目录为 **98 toolsets / 1,803 registered tools**。
+5.8 技能基线。2026-11-11 的目录为 **98 toolsets / 1,803 registered tools**。
 这是注册数，包含不同 owner 对同类操作的重叠暴露，不能当作 1,803 种新增能力
 或已通过测试。没有运行 UE 5.8 live 回归。
 
 ## “没有加工具调用”应该如何判断
 
 共享 client 已经动态发现并调用工具，无须为每个工具新增 Python wrapper。
-当前 live schema 可以被 `describe-toolset` / `describe-tool` 和通用 `call`
-使用。即使没有在技能里逐个列出名字，也不等于不能调用。
+registry 工具可用 `describe-toolset` / `describe-tool` 和带 `--toolset` 的 `call`。
+顶层直接工具先查完整 `list-tools`，再走 [bare-name 描述与派发](ue-5.9-mcp-canvas-plugins.md)，
+不强加 owner；search meta-tools 与直接工具可以同时存在。即使没有在技能里逐个列出
+名字，也不等于不能调用。
 
 区分以下层次：
 
@@ -27,6 +29,14 @@
 物理和测试的执行路线，不能把这些补文档的模块算成引擎新增或 runtime 通过。
 Automation 状态为 Disabled，CommonUI/UMG/Slate recorder 未启动，DataRegistry
 列表为空；这些只证明状态接口可读。没有开启插件、修改资产或运行 PIE。
+
+2026-11-16 Canvas 插件补验刷新目录后为 **100 toolsets**，新增两个 Annotations
+owner；顶层 `tools/list` 为 **66 个直接工具 + 4 个 meta-tools**。没有重新枚举
+全部 registry 工具总数，不将旧 1,803 与这些数字相加。已验证六项 Bridge 读取及
+临时标注的创建/修改/读回/gather/删除和状态恢复；sidecar ready、远端握手成功，
+前端未 attach 时远端目录为空。完整流程和同实例晚注册的缓存刷新要求见
+[MCP / Canvas 插件](ue-5.9-mcp-canvas-plugins.md)。这些补验不覆盖模型生成、
+渲染、PIE 或 UE 5.8 回归，也不改变上一段 2026-11-15 的历史状态。
 
 例如 MetaSound 已能发现节点和引脚，但没有 build/compile/试听交付 helper；
 Deformer Graph 有 62 项注册接口，但只有类型与组件源读取证据；MRQ/MRG 是
@@ -67,6 +77,7 @@ Deformer Graph 有 62 项注册接口，但只有类型与组件源读取证据�
 | SoundWave 2 / Media 4 | 音频属性、ImportFile 五种原创短音效、实际主混音录制及非零验证；Media PNG 原字节读取 | 逐事件音效试听/空间化/混音预算；视频 metadata/skim/sample、真实时间戳与抽帧报告 |
 | Control Rig：延续 44 / native library 230 | 真实 rig graph/hierarchy 读；原生 Reference keys；空序列读 | native track/binding/keys/spaces/layers/bake 与场景求值；旧 72 wrappers 不能简单换名 |
 | MRQ / MRG | 从 AgentSkillToolset 读到两项官方技能；Python 读取空队列和默认图拓扑 | 无需另注册 queue wrapper；缺具体 job/shot/设置、输出/完成/失败/取消与真实成片验收 |
+| Canvas / MCP Client / Annotations | 2026-11-16 补完整顶层发现、bare-name 描述/派发；Bridge 六项读取与 Annotation scratch 生命周期、状态恢复通过；本地 sidecar ready | 前端 attach 后的远端动态工具、图工作流、持久化标注重载、GBuffer/蒙版图像、生成/导入/渲染尚未验收 |
 | Sequencer native libraries / Director 4 / validator 2 | 后台 Fade/Transform 曲线求值、tagged camera/Cut/Fade 和 Intro；新发现 Director endpoint/事件键、条件/动态绑定路线 | 原生 Director、TimeWarp/TemplateSequence、复杂子序列/Control Rig 与 MRQ 的运行验证；validator 空结果不能代替播放验收 |
 | UMG / MVVM 31 / CommonUI 15 / Slate 9 | widget 树/动画/静态覆盖分析；正式游戏 HUD；新增 MVVM 作者和三层 UI 诊断流程 | FieldNotify/双向绑定、CommonUI 菜单、可点击交互与多 DPI 的实际验收；不能把 SetText 当 FieldNotify |
 | BehaviorTree 25 / EQS 14 / NavMesh 21 / Input 2 | BT/BB/Task/AIController 角色作者、独立 ABP、正式巡逻/击败入口；LocalPlayer/IMC/Input 用例路线 | EQS 和真实 nav query、复杂 BT 服务/装饰器与追踪；action 与 key 映射证据须分开 |
@@ -111,3 +122,4 @@ Deformer Graph 有 62 项注册接口，但只有类型与组件源读取证据�
 - [动画 / AI / Input / UI](ue-5.9-animation-ai-tools.md)
 - [MVVM / CommonUI / UMG / Slate 工作流](ue-5.9-ui-workflows.md)
 - [游戏数据 / 物理 / 持久化 / 自动化](ue-5.9-game-systems.md)
+- [MCP / Canvas 插件与直接工具](ue-5.9-mcp-canvas-plugins.md)

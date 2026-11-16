@@ -147,6 +147,50 @@ Cook/package 成功不能替代这些退出路径。修复后重新打包仍需�
 启动或退出结果不能转算为修复已通过。
 Web/Wasm 的 C++、SDK、headers和渲染限制另按生产功能矩阵处理。
 
+### 后台独立包的输入、存档与退出证据
+
+Development 回归驱动应同时要求开发构建和显式 QA 参数，用单独 UserDir、槽名、
+进程 ID 与日志路径；默认启动不注入输入、不生成测试 token。通过正式 key mapping
+走关卡，菜单另用虚拟 Slate 用户触发真实控件，参见 [UI 工作流](ue-5.9-ui-workflows.md)。
+不要调用生产 handler、设置生命/位置或直接赋 Widget 值后声称玩家流程通过。
+
+本构建 `Input.+key` 持续注入每帧 Pressed；P、R、Enter 这类切换动作采用一帧脉冲，
+不能把 0.08 秒连续注入当一次点击。模拟轴另有释放时序：直接删除非零 forced input
+会注入负的 LastInjectedValue，可能留下反向输入。先更新轴为 0，让输入更新经过至少
+两帧，再 `Input.-key`；清理日志记录起止帧，并在退出前确认没有未完成的释放。
+这是测试驱动的输入状态处理，不应通过改变生产 CharacterMovement 来掩盖。
+
+每个进程保留已核对范围的包文件哈希、启动参数、创建/退出时间、最终状态与对应日志，拒绝任何
+failed check、Blueprint runtime error、ensure、超时或强杀。退出码 0 单独不足以通过。
+本次清单覆盖运行 exe 与 PAK/UTOC/UCAS，不是每个散装 DLL/文件；需要完整发行物
+完整性验收时另列全包 manifest，不把一个 exe 的 SHA 当作整个包的身份。
+跨进程存档要求第二进程复用同一个隔离 UserDir，核对磁盘哈希、设置、检查点和金币 ID；
+OpenLevel、内存对象和 fixture 字节往返不能替代。设置 Apply/Discard/Defaults、保存失败
+提示、保存后退出与退出不保存应按产品分别验收。
+
+路线验收使用产品行为，不要求测试脚本执行恰好某个次数的跳跃。此次修正了过度
+固定的跳跃次数断言，保留旧失败记录；最终额外匹配同帧的 SpaceBar keydown 与
+跳跃事件，以及后续 Playing 状态的 jumpcount=2 样本。每项证据应位于本 case 的
+boot 与 result 之间，不能用旧日志、另一个 case 或退出后的记录满足断言。
+
+2026-11-16 的最终同一 Windows Development 包，实际通过正式映射输入通关
+（3 命、6 金币、真实落地检查点、胜利保存）、菜单重开、设置保存退出及独立
+进程读档。两个模拟轴释放均经过两帧零值；各进程自然退出 0，未出现本轮 runtime
+error 或 ensure。完整路线、设置写/读、重开分别验收，不将成功退出单独当通关。
+过场中 1 秒主动结束的独立用例仅验 teardown，保留 phase=Intro 和 EndPlay 记录，
+不要求它产出通关 result，也不能用这种定时结束代替正常玩家退出路径。
+
+首次 D3D12 PSO 清理可能在正式退出请求后继续较久。区分带时间戳的 QA 成功、退出动作、
+`RequestExitWithStatus`、`PreExit` 与真实进程终止；完整证据可解释较长 teardown。
+仅总墙钟接近 `-seconds` 既不能证明 watchdog 触发，也不能证明它无关。实际 watchdog
+标记、缺少动作/请求顺序或失败检查仍拒绝通过；不要为了绿灯放宽运行时错误检查。
+
+此次 UAT 曾尝试重建被编辑器加载的项目插件 DLL，失败后按已单独编译成功的 Editor
+模块使用 `-nocompileeditor`。Cook 的 Zen store 还出现失效 oplog；本构建官方参数是
+`-SkipZenStore`，可经 UAT 的 `-AdditionalCookerOptions=-SkipZenStore` 传递，而不是
+猜测 `-NoZenStore`。保留失败日志，仅处理已核对归属的 cook 进程与本次生成的 store
+描述文件；不修改引擎或全局缓存，不将这种本地恢复方式作为每次打包的默认清理。
+
 ### 独立进程的原生 Agent 采集
 
 本构建通过 `ConsoleToolset.SearchConsoleCommands` 实际发现 `Agent.Capture`、

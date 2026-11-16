@@ -2,8 +2,10 @@
 
 用于数据驱动 HUD、菜单/弹窗输入故障，以及 Widget 重建后丢焦点等问题。
 2026-11-15 复核了 5.9.0 Preview / CL 60351404 的 live schema 与安装源码；
-本页新增的是工作流，**没有新增 MVVM 绑定传播、CommonUI 菜单或
-UMG/Slate 生命周期的运行验收**。此前静态 UMG 作者和空诊断读取的证据见
+2026-11-16 补充普通 UMG、Manual ViewModel 作者/编译、PIE 绑定传播，以及独立包
+实际控件、设置和读档验证。隐藏 PIE 的焦点检查与截图有缺口，后续独立包用虚拟
+Slate 用户和含 UI 截图补验；CommonUI 路由、真实设备导航和全部 DPI 仍未验收。
+此前静态作者证据见
 [编辑器工具](ue-5.9-editor-tools.md) 与 [动画 / AI / UI](ue-5.9-animation-ai-tools.md)。
 先按 [core 入口](../SKILL.md) 验证项目身份并读取每项完整 schema。
 
@@ -43,6 +45,36 @@ View 配置。无需为它们增加逐项转发 wrapper；按目标绑定的实�
    但**编译失败仍保留编辑**，返回成功或非空 condition 不能当作编译通过。
    `ListViewConditions` 的编译信息可辅助定位，最终以本次独立编译结果为准。
 
+### Manual 实例与 FieldNotify setter
+
+本构建 `AddViewModelToWidget` 实际得到的 creation type 为 **Manual**；注册 class
+不会自动提供 VM 实例。`ListWidgetViewModels` 只列 class，不能用来猜 context 名称。
+先发现官方 Python 符号，再经 `unreal.get_editor_subsystem(unreal.MVVMEditorSubsystem)`
+调用 `get_view(wbp)`，从 `available_view_models` 读取 `view_model_name`、
+`creation_type`；名称可能带冲突后缀。
+
+已在普通 Blueprint 验证的链为：`|GenericCreateObject` 创建并强引用 VM →
+`|CreateWidget` 创建 HUD/菜单 → `MVVMSubsystem.SetViewModelByNameOnAllViews`
+按准确 context 名提供 VM 并检查 bool → `AddToViewport`。HUD 与菜单可共享同一 VM。
+运行时从 engine `MVVMSubsystem` 实例调用 `k2_get_view_from_user_widget` 取得 View，读
+`get_view_model(name)`、`are_sources_initialized()`、`are_bindings_initialized()`，
+核对 VM 对象身份。只看 class 或绑定配置不能证明当前实例已连接。
+
+FieldNotify 属性的普通 Blueprint Set 会编译成带通知的 setter。外部属性赋值的
+pin 顺序有实测陷阱：不要把“目标、值”的常见调用顺序套到 Set。先查目标字段的
+live `Schema`，作者时显式命名 `self` 与字段值 pin，例如以下示意路径：
+
+```lisp
+(set `/Game/UI/VM_HUD.Status` :`self` (`self.ViewModel`) :`Status` "READY")
+```
+
+本构建 canonical 回读将值放在目标之前；命名 pin 写入后以本次读回为准，
+不把正确的 value-first 读回再次“修正”为 target-first。
+安装源码仅在新旧值不同时广播；相同值通知次数仍需单独测试。此次 PIE 的实际
+金币拾取经玩家 setter 改变 VM 后，HUD 文本同步变化；没有以直接 `SetText`
+代替通知验证。打包前另核对 `ModelViewViewModel` runtime 插件被纳入 Game target；
+编辑器专用 `MVVMToolset` 可用不能证明运行模块随包存在。
+
 MVVM 的部分查询会请求创建缺失的 View：本构建
 `ListWidgetViewModels`、`ListWidgetViewBindings`、`ListWidgetViewEventBindings`
 使用 `RequestView`。对已有生产 WBP 的纯只读审计不要盲调这些查询；先确认 View
@@ -65,6 +97,63 @@ MVVM 的部分查询会请求创建缺失的 View：本构建
 缺失时会报错。它不能创建后台运行实例，也不能替代 runtime 验收。遵循当前
 后台约束，不为补预览打开/聚焦 Designer；使用自有运行实例回读。
 
+## 普通 UMG 菜单：作者、游戏输入与 Slate 分开
+
+本构建 `BlueprintDslToolset.Read` 对 `WidgetBlueprint` 返回
+`unsupported-asset-class`，只支持 plain Blueprint。不要继续向 WBP 写 DSL 图。
+已验证的替代结构是用官方 Widget/MVVM 工具作者控件树和绑定，将交互逻辑放在
+普通 Player/Controller Blueprint，绑定暴露控件的 `Button.OnClicked`、
+`Slider.OnValueChanged` 到签名匹配的函数。每个菜单实例绑定一次，EndPlay/重建时
+清理本轮绑定与旧 Widget 引用；不为普通菜单额外引入 CommonUI stack。
+
+暂停菜单可保留同一个 Widget，打开时设置可见性、暂停、鼠标与
+`SetInputMode_GameAndUIEx`，给首个按钮设置焦点；关闭时恢复先前玩法状态、
+`SetInputMode_GameOnly` 和鼠标状态。调用这些 setter 仅表示提出请求，仍要读取
+实际焦点、暂停与输入恢复。此次隐藏 PIE 中菜单可见/暂停/鼠标状态成立，
+`has_user_focus` 仍为 false，不能报告键盘导航通过。
+
+| 驱动方式 | 能证明什么 | 不能代验什么 |
+|---|---|---|
+| `ApplyInput` 的 key 项 | 经 `UPlayerInput::InputKey` 进入游戏按键/映射处理 | 绕过 Slate，不证明鼠标点击、按钮消费或键盘 UI 导航 |
+| `ApplyInput` 的 action 项 | Enhanced Input action 注入后的玩法响应 | 绕过 IMC 选键与 Slate 路由 |
+| 直接调用菜单 handler | 设置草稿、应用/取消等业务逻辑和 VM 输出 | 不证明控件委托、命中测试或真实用户操作 |
+| `WidgetInteractionComponent` 虚拟 Slate 用户 | 给实际 Widget 设置虚拟焦点后，以 PressKey/ReleaseKey 走 Slate 和控件委托 | 不证明 OS 鼠标命中、真实设备焦点、手柄导航或无障碍支持 |
+
+`CaptureGameViewport` 在能重绘所属 Slate 窗口时可包含 UMG；重绘失败会降级为
+scene-only 并给 warning。隐藏 PIE 的本次结果确实只有场景，即使菜单实例已是
+Visible。同时检查工具 warning、返回元数据和实际图像；成功 PNG 不等于 UI
+截图。无法取得合成 UI 或正式 Slate 输入时，将视觉/点击/导航列为未验证，
+不要用场景截图或 handler 调用填补，也不突破 core 的后台操作边界。
+
+2026-11-16 的独立 Development 包补验了后台路线：`-RenderOffscreen` 配合
+`shot -showui` 实际得到含 UMG 的菜单 PNG，并已检查完整布局；WIC 的 Enter 按下/
+释放触发了真正 Resume 按钮委托，handler 恰好一次，菜单隐藏且解除暂停。
+游戏按键 P 的暂停及游戏时间冻结另有检查。首轮虽然控件检查通过，路线仍失败，
+该失败记录保留。最终同一包的通关、重开、设置写入与独立进程读取均通过：实际
+控件覆盖 Resume、Restart、Load Checkpoint、Quality、Discard、Defaults、音量
+滑块 Left 输入、Apply 和 Save & Quit；后者走产品正常退出而非测试 SoftQuit。
+Quit Without Saving 另以全新 UserDir 实测：修改画质草稿但不 Apply，经真实按钮
+委托调用产品退出，18 项检查通过且没有生成主档；不以 Save & Quit 代验。
+
+已实看 1280×720 的设置菜单：音量 95%、画质 3、保存状态均可读，控件没有溢出。
+截图仍需逐张检查：OpenLevel 前后请求的截图可能是模糊过渡帧或已切换的下一状态，
+不能只凭文件名认定捕获了菜单或检查点；等待新 world、相机和渲染稳定，再结合
+实际实例读回。此次读取流程的 final 图清晰显示检查点恢复后 4 金币、3 条命。
+这些结果不保证所有隐藏窗口、DPI 和渲染后端都能捕获 UMG。
+
+WIC 设独立 VirtualUserIndex/PointerIndex，清理自己按下的键；ReleaseKey 可能同步
+触发 OpenLevel 或退出，先清测试持键标记，再派发 release，避免重入重复释放。
+在 Development 且显式 QA 参数同时成立时才安装这类驱动，正式玩法仍由产品输入
+和控件委托执行。不要将自动化的虚拟焦点写成隐藏 PIE 的 user focus 已通过。
+
+旅行前还要释放 WIC 的虚拟用户焦点。本次独立包重开曾触发
+`SObjectWidget destroyed while collecting garbage`；调用栈显示 WIC 和虚拟用户
+handle 到 GC 析构时才注销焦点路径。修复是在自有 QA EndPlay 中，先释放按键，
+再对有效 WIC 调用 `ActorComponent.Deactivate`，然后按原顺序移除 Widget。
+该构建 Deactivate 会注销虚拟用户并清空 handle；独立包的两次关卡初始化和正常
+退出复测通过，相关 ensure 不再出现。不要用 `SetFocus(None)` 清焦点，此构建
+实现直接解引用 Widget；也不因这个测试资源问题向 Sequencer EndPlay 加恢复调用。
+
 ## CommonUI、UMG 与 Slate：把三层事件对齐
 
 | 观测层 | 合适的读取 | 能回答的问题 |
@@ -74,7 +163,7 @@ MVVM 的部分查询会请求创建缺失的 View：本构建
 | Slate | `GetCurrentFocus`、`GetFocusTimeline`、`GetFocusEventDetail`、`ReconstructFocusPath` | 实际焦点路径，以及输入/导航到焦点变化的原因链 |
 
 CommonUI 非 event-log 工具需要正在运行的 PIE，并需正确的 LocalPlayer/router。
-普通 `UUserWidget` HUD 的存在不能证明已配置 CommonUI 激活树。对菜单测试，
+普通 `UUserWidget` HUD 的存在不能证明已配置 CommonUI 激活树。对 CommonUI 菜单测试，
 先使用真正的 CommonActivatableWidget、容器和应用输入策略；明确 player index、
 root、弹窗和返回行为。`ActivateWidget` / `DeactivateWidget` 操作的是现存实例，
 不能代替菜单创建和 stack 接入；按完整 schema 的寻址规则处理同名实例。
@@ -121,4 +210,5 @@ Slate 过滤参数和 MaxCount 受 schema 限制；无匹配/空记录不代表�
 `WITH_SLATE_DEBUGGING` 控制；编译关闭是明确能力限制，空状态不是替代证据。
 
 报告分别列出作者/读回、VM/WBP 编译、绑定传播、输入/焦点、生命周期及视觉
-结果；未执行部分标 `not_run`。该路线不扩展为 UE 5.8 或独立包的回归通过。
+结果；未执行部分标 `not_run`。独立包仅限上列普通 UMG 用例，不扩展为 CommonUI、
+全部 UI 记录器或 UE 5.8 的回归通过。
