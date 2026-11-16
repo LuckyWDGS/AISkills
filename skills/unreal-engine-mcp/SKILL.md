@@ -87,6 +87,11 @@ retry only after the task ends. A timeout has unknown completion: inspect the
 affected state before another write. The client never automatically retries
 a tool error or a timed-out write.
 
+Disk schemas are scoped to the current editor process/instance and server
+build as well as its inventory. An unidentifiable instance uses memory only.
+Use `--refresh-schema` after an in-process plugin or tool implementation reload;
+the same names and counts do not prove that argument schemas stayed unchanged.
+
 ## Transport routing
 
 1. **Discovered Epic MCP tool.** Use domain tools and `ObjectToolset` reflected
@@ -118,6 +123,10 @@ inspect their exact return fields, and yield with `await asyncio.sleep(0)`
 between costly chunks. Blocking `time.sleep` and synchronous network/process
 calls are rejected. `run-script` retains the different 5.8 `def run()` /
 `execute_tool` contract; it is not the 5.9 executor.
+
+Legacy helper scripts that use this contract get a migration error when only
+the modern executor is registered. They are never automatically translated or
+sent to `execute-python`. This diagnostic does not migrate their domain calls.
 
 Use `batch <steps.jsonl> --dry-run` for ordered writes, then execute the
 validated plan. Each step has its own result and optional readback/expectation;
@@ -157,6 +166,8 @@ Annotation-only work does not justify PIE or whole-graph rearrangement.
 |---|---|
 | 5.9 complete small game, input/HUD/audio/interaction/lifecycle and package workflow | [Game production](references/game-production.md) |
 | 5.9 character AI, Behavior Tree / Blackboard / tasks, animation and runtime observability | [Gameplay AI / animation](references/gameplay-ai-animation.md) |
+| 5.9 MVVM HUD, CommonUI menus and UMG/Slate focus or lifetime diagnosis | [UI workflows](references/ue-5.9-ui-workflows.md) |
+| 5.9 data-driven gameplay, GAS inspection, sockets/physics, saves/settings/localization and scoped automation | [Game systems](references/ue-5.9-game-systems.md) |
 | 5.9 Canvas, AI animation, Fab/Forge, Lumen/OIT/wind and Web target evidence/dependencies | [Production feature matrix](references/ue-5.9-production-feature-matrix.md) |
 | 5.9 registered capability overview, measured improvements and remaining gaps | [5.9 audit](references/ue-5.9-preview-audit.md) |
 | What changed from 5.8 skills, callable domains lacking helpers and evidence levels | [Tool coverage](references/ue-5.9-tool-coverage.md) |

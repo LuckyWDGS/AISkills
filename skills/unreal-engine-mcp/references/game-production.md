@@ -70,6 +70,8 @@ UMG 先创建 Widget Blueprint、根布局和真实控件，设置锚点、slot�
 并 AddToViewport，由正式状态变更推送 text/progress，而非更新 WidgetTree 模板。
 菜单按钮需要自己的输入模式/焦点/光标合同与点击验收；键盘 HUD 不冒称完整鼠标菜单。
 MVVM 通知链需单独测，不能用手工 SetText 当 FieldNotify 通过。
+有数据绑定、菜单栈或丢焦点问题时，读 [UI 工作流](ue-5.9-ui-workflows.md)；
+该页区分静态作者、CommonUI 路由与 UMG/Slate 记录器的运行证据。
 
 SoundWaveToolset.ImportFile 可以把已准备的音频导入候选包。记录实际返回资产并
 回读采样率/通道/时长；作者图中要读回非空 Sound 引用。只编译无法证明音频存在：
@@ -117,6 +119,10 @@ world 的主混音；WAV 导出目录相对 `Saved/BouncedWavFiles`，不是任�
 已逐一试听、空间化或混音预算通过。
 
 ## 运行测试与发布
+
+存档、用户设置、数据表/标签、骨骼挂点与物理交互，以及精确选择自动化测试，
+见 [游戏系统模块](ue-5.9-game-systems.md)。按当前玩法选模块；表作者、测试接口
+和运行时业务逻辑属于不同层，不以工具已注册替代实际保存/输入/碰撞验收。
 
 先记录没有用户已有 PIE，再启动自己的会话；取得 game world、真正 Pawn、
 Controller、AnimInstance、HUD 和 AI/Blackboard。对每个功能采样游戏时间与实例

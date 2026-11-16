@@ -360,13 +360,31 @@ class UnrealMcpClient:
     def _url_key(self) -> str:
         return hashlib.sha1(self.url.encode("utf-8")).hexdigest()[:8]
 
+    def _schema_context(self) -> dict[str, Any] | None:
+        """Bind disk schemas to an editor instance, not just names/counts at a URL."""
+        owner = self.editor_owner()
+        context: dict[str, Any] = {}
+        if same_editor_process(owner, owner):
+            context["process"] = {key: owner.get(key) for key in (
+                "pid", "process_started", "executable", "uproject", "engine_version")}
+        initialized = self.initialize_result or {}
+        metadata = initialized.get("_meta") or {}
+        instance = metadata.get("com.epicgames.unrealengine/instance") if isinstance(metadata, dict) else None
+        if isinstance(instance, dict) and instance.get("instanceId"):
+            context["instance"] = instance
+        if not context:
+            return None  # In-memory reuse is still safe; disk reuse has no instance identity.
+        context["server"] = initialized.get("serverInfo")
+        return context
+
     def schema_fingerprint(self) -> str:
-        """Hash of the live inventory; a changed plugin/toolset set invalidates cached schemas."""
+        """Hash the instance and inventory; unchanged tool names do not prove unchanged schemas."""
         if self._fingerprint is None:
             inventory = {
                 "tools": sorted((tool.get("name", ""), json.dumps(tool.get("inputSchema"), sort_keys=True))
                                 for tool in self.list_tools()),
                 "toolsets": self.list_toolsets(),
+                "context": self._schema_context(),
             }
             text = json.dumps(inventory, sort_keys=True, ensure_ascii=False)
             self._fingerprint = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
@@ -375,6 +393,8 @@ class UnrealMcpClient:
     def _cache_file(self, name: str) -> Path | None:
         if not self.cache_dir or not self.search_mode():
             return None  # Native mode already carries every schema in tools/list.
+        if self._schema_context() is None:
+            return None
         return self.cache_dir / f"{self._url_key()}-{self.schema_fingerprint()}" / f"{name}.json"
 
     def _write_cache(self, path: Path, schema: Any) -> None:
@@ -515,6 +535,15 @@ class UnrealMcpClient:
         Inside the script, ``execute_tool(full_tool_name, json_text)`` calls any
         registered tool. Returns the decoded dict from ``run()``.
         """
+        names = {item["name"].rsplit(".", 1)[-1] for item in self.list_toolsets()}
+        if "ProgrammaticToolset" not in names and "PythonScriptingTools" in names:
+            raise McpError(
+                "Legacy run-script / run_tool_script requires ProgrammaticToolset, which this editor "
+                "does not expose. Its PythonScriptingTools uses a different contract. Read python-readme, "
+                "rediscover the domain schemas, then migrate def run()/execute_tool to top-level "
+                "await call_tool(...) via execute-python (or use native batch). No script was sent; "
+                "changing the executor name alone does not migrate a legacy helper."
+            )
         result = self.call_resolved_tool("ProgrammaticToolset", "execute_tool_script", {"script": script})
         value = _decode_text_value(result)
         if isinstance(value, dict) and set(value) == {"returnValue"}:

@@ -18,10 +18,12 @@ from builtin_mcp import (
 
 
 @contextlib.contextmanager
-def server(*, native=False, modern=False, describe_error=False, sse=False, tool_error=False, sessions=None):
+def server(*, native=False, modern=False, describe_error=False, sse=False, tool_error=False, sessions=None,
+           schema_override=None):
     """``sessions``: a set of live session ids; when given, unknown ids get HTTP 404 like UE."""
     calls = []
-    schema = {"name": "exists", "inputSchema": {"type": "object", "properties": {"asset_path": {"type": "string"}}}}
+    schema = schema_override if schema_override is not None else {
+        "name": "exists", "inputSchema": {"type": "object", "properties": {"asset_path": {"type": "string"}}}}
     qualified = "editor_toolset.toolsets.asset.AssetTools"
 
     class Handler(BaseHTTPRequestHandler):
@@ -172,6 +174,53 @@ class ClientTests(unittest.TestCase):
 
 
 class SchemaCacheTests(unittest.TestCase):
+    OWNER = {"known": True, "pid": 42, "process_started": "time-1", "executable": "UE/UnrealEditor.exe",
+             "uproject": "X/Test.uproject", "engine_version": "5.9.0"}
+
+    def setUp(self):
+        lookup = patch("ue_mcp.client.endpoint_owner", return_value=self.OWNER.copy())
+        self.owner_lookup = lookup.start()
+        self.addCleanup(lookup.stop)
+
+    def test_changed_editor_refetches_changed_schema_with_identical_inventory(self):
+        for change in ({"process_started": "time-2"}, {"uproject": "Y/Test.uproject"},
+                       {"engine_version": "5.9.1"}):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as cache:
+                self.owner_lookup.return_value = self.OWNER.copy()
+                schema = {"name": "exists", "inputSchema": {"type": "object", "properties": {
+                    "asset_path": {"type": "string"}}}}
+                with server(modern=True, schema_override=schema) as (base, calls):
+                    first = UnrealMcpClient(base.url, "2025-11-25", 5, cache_dir=Path(cache))
+                    first.find_tool("AssetTools", "exists")
+                    schema["inputSchema"] = {"type": "object", "properties": {"path": {"type": "string"}},
+                                             "required": ["path"]}
+                    self.owner_lookup.return_value = {**self.OWNER, **change}
+                    second = UnrealMcpClient(base.url, "2025-11-25", 5, cache_dir=Path(cache))
+                    second.call_resolved_tool("AssetTools", "exists", {"path": "/Game/Test"})
+                    self.assertEqual(sum(c["method"] == "tools/call" and c["params"]["name"] == "describe_tools"
+                                         for c in calls), 2)
+
+    def test_unknown_instance_never_reuses_disk_schema(self):
+        self.owner_lookup.return_value = {"known": False}
+        with tempfile.TemporaryDirectory() as cache, server() as (base, calls):
+            for _ in range(2):
+                client = UnrealMcpClient(base.url, "2025-11-25", 5, cache_dir=Path(cache))
+                client.describe_toolset("AssetTools")
+            self.assertEqual(len(self.describes(calls)), 2)
+            self.assertEqual(list(Path(cache).iterdir()), [])
+
+    def test_server_instance_allows_reuse_but_new_instance_or_build_refetches(self):
+        self.owner_lookup.return_value = {"known": False}
+        with tempfile.TemporaryDirectory() as cache, server() as (base, calls):
+            for instance_id, version in (("a", "5.9-1"), ("a", "5.9-1"), ("b", "5.9-1"), ("b", "5.9-2")):
+                client = UnrealMcpClient(base.url, "2025-11-25", 5, cache_dir=Path(cache))
+                client.initialize()
+                client.initialize_result.update({"serverInfo": {"version": version}, "_meta": {
+                    "com.epicgames.unrealengine/instance": {"instanceId": instance_id}}})
+                client.describe_toolset("AssetTools")
+                client.close()
+            self.assertEqual(len(self.describes(calls)), 3)
+
     def test_modern_descriptor_cache_and_no_retry_after_write_failure(self):
         with tempfile.TemporaryDirectory() as cache, server(modern=True, tool_error=True) as (base, calls):
             first = UnrealMcpClient(base.url, "2025-11-25", 5, cache_dir=Path(cache))
@@ -590,6 +639,22 @@ class CliReadinessTests(unittest.TestCase):
 
 
 class ToolScriptTests(unittest.TestCase):
+    def test_legacy_script_is_not_dispatched_or_translated_to_modern_python(self):
+        client = UnrealMcpClient("http://127.0.0.1:1/mcp", "2025-11-25", 1)
+        client.list_toolsets = lambda: [{"name": "Editor.PythonScriptingTools"}]
+        with patch.object(client, "call_resolved_tool") as call:
+            with self.assertRaisesRegex(McpError, "No script was sent"):
+                client.run_tool_script("def run():\n    return execute_tool('old.write', '{}')")
+            call.assert_not_called()
+
+    def test_legacy_contract_remains_available_when_both_executors_are_registered(self):
+        client = UnrealMcpClient("http://127.0.0.1:1/mcp", "2025-11-25", 1)
+        client.list_toolsets = lambda: [{"name": name} for name in (
+            "Editor.ProgrammaticToolset", "Editor.PythonScriptingTools")]
+        with patch.object(client, "call_resolved_tool", return_value={"content": []}) as call:
+            client.run_tool_script("def run():\n    return {}")
+            self.assertEqual(call.call_args.args[:2], ("ProgrammaticToolset", "execute_tool_script"))
+
     def test_official_python_preserves_top_level_await_and_unicode(self):
         client = UnrealMcpClient("http://127.0.0.1:1/mcp", "2025-11-25", 1)
         script = "await asyncio.sleep(0)\n{'中文': 9}"
@@ -635,6 +700,7 @@ class ToolScriptTests(unittest.TestCase):
 
     def run_with(self, text):
         client = UnrealMcpClient("http://127.0.0.1:1/mcp", "2025-11-25", 1)
+        client.list_toolsets = lambda: [{"name": "Editor.ProgrammaticToolset"}]
         sent = []
 
         def fake(toolset, tool, arguments):

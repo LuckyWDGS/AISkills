@@ -25,6 +25,8 @@ Discover these live toolsets and describe each called tool:
 | Binding tracks and names | `MovieSceneBindingExtensions` |
 | Tagged deferred camera binding | `MovieSceneSequenceExtensions.AddEmptyBinding`, `MovieSceneBindingTagExtensions.TagBinding`, `MovieSceneSequenceExtensions.FindBindingsByTag` |
 | Camera-cut binding | `MovieSceneSectionExtensions.SetCameraCutBinding` (authored and read back in the camera pass) |
+| Event sections and Director endpoints | `MovieSceneEventTrackExtensions`, `AnimationAssistantToolset.SequencerDirectorToolset`; see the unexecuted routes below |
+| Section time mapping and reusable template binding | `MovieSceneTimeWarpExtensions`, `TemplateSequenceEditorSubsystem`; schema/source review only |
 | Active timeline, playback and UI | `LevelSequenceEditorSubsystem`; many methods still require an open Sequencer |
 | Control Rig | Discover `ControlRigSequencerEditorLibrary` and `ControlRigTools`; presence does not validate a particular rig operation |
 
@@ -186,6 +188,50 @@ clean game-log shutdown; keep that Preview limitation in the
 Read the [teardown observation](runtime-acceptance.md#ue-59-teardown-observation)
 for the crash, ownership boundary and independent shutdown cases. This does
 not forbid an owner from stopping/restoring its player before tearing it down.
+
+## Event endpoints, TimeWarp and TemplateSequence: discovered routes
+
+The 2026-11-15 schema/source review found the routes below. None was executed
+by that review; do not add them to the camera helper's passed checks.
+
+- **Events:** `MovieSceneEventTrackExtensions` creates Trigger and Repeater
+  sections. `SequencerDirectorToolset.AddEventKey` supplies a complete simple
+  endpoint/event/key route, so endpoint creation is not a missing native domain.
+  Its installed implementation accepts a **Trigger** section belonging to the
+  sequence, uses the reflected UFUNCTION name rather than its display name,
+  and converts its display-rate frame to tick resolution. It does not wire a
+  Repeater. It supplies **no payload values**: target arguments default-construct
+  and produce a warning. Use `GetOrCreateDirectorBlueprint` plus discovered
+  Blueprint tools for an explicit-argument endpoint; this is still an untested
+  authoring route. Explicitly choose `bCallInEditor` instead of accepting the
+  source default true. Verify endpoint ownership, arguments, key/range and a
+  separate Director Blueprint compile, then count actual runtime calls across
+  the relevant play/skip/reverse/loop paths. A key or successful authoring call
+  does not prove firing. The same toolset's dynamic resolver and condition
+  endpoints require an authored function body and compilation; an empty entry
+  does not establish a functioning binding or condition. No timeline was opened
+  to establish a background workflow for these routes.
+- **TimeWarp:** discover the section's supported time-warp contract before
+  `SetSectionPlayRate` or `SetCustomTimeWarp`. Sections without a time warp reject
+  the operation. A rate of 0 is represented as FixedTime; changing fixed/custom
+  mode replaces the previous implementation. Custom curves appear as PlayRate
+  or TimeWarp channels: PlayRate values are multipliers, while TimeWarp values
+  are tick-resolution frames against unwarped time from the section start.
+  Reacquire channel descriptors after switching mode. Read back type, class,
+  channels and sampled time mapping, then validate playback separately; a
+  numerically valid curve alone does not prove the resulting motion. Installed
+  setters do not require an open timeline, but background execution remains
+  untested. `GetTimeWarpClasses` can load unloaded Blueprint classes.
+- **TemplateSequence:** `TemplateSequenceEditorSubsystem.GetBoundActorClass` /
+  `SetBoundActorClass` provide explicit-asset rebinding without requiring an
+  open Sequencer in the installed implementation. The setter replaces the root
+  spawnable and moves its tracks/child bindings. Components resolve by name;
+  missing components on the new class stop binding. CameraAnimationSequence
+  accepts camera classes only, and multiple spawnables are rejected as an
+  ambiguous root. On a candidate, require a valid nonzero returned binding,
+  correct bound class, preserved keys/tracks, resolved components and actual
+  playback for acceptance; save only the intended candidate. This route does not establish
+  that generic background LevelSequence spawnable creation now works.
 
 ## Control Rig: explicit sequence does not imply background operation
 
