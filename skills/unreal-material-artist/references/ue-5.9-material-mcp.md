@@ -144,6 +144,46 @@ World Cache/AVBOIT, Canvas generation or external Fab assets, first consult the
 [production-feature matrix](../../unreal-engine-mcp/references/ue-5.9-production-feature-matrix.md);
 ordinary material authoring does not test those services or renderer modes.
 
+## Thin-translucent cockpit and masked markings
+
+A 5.9 Preview / CL 60351404 hard-surface asset used three model masters:
+opaque PBR, thin translucent glass and masked markings, with thirteen named
+material slots. The local modeling/import workflow is documented in
+[reference-guided meshes](../../unreal-engine-mcp/references/ue-5.9-reference-mesh.md).
+
+For the tested glass route, discover and set `blendMode=BLEND_Translucent`,
+`shadingModel=MSM_ThinTranslucent` and `twoSided=true`, then set the dependent
+`translucencyLightingMode=TLM_SurfacePerPixelLighting` in a later call.
+Read back after a rejected multi-property write: independent fields may have
+changed even when a dependent field was refused. This is not an atomic edit.
+Use the exact class returned for `MaterialExpressionThinTranslucentMaterialOutput`;
+connect a vector parameter to its discovered `TransmittanceColor` input.
+Connect scalar Opacity, Roughness and Specular parameters to their material
+outputs. Setting only the ThinTranslucent shading model leaves an incomplete
+graph and can produce a temporary compile error during construction.
+
+In this scene, linear transmission colour `(0.82, 0.52, 0.20)`, opacity 0.22
+and roughness 0.12 gave amber glass with visible seat and instruments. These are
+scene-specific starting values. `refractionMethod=RM_None` was used; this does
+not validate refraction. The double-sided glass and interior were checked in
+real SceneCapture images, separately from graph/property and MI readback.
+The glass was substantially more expensive than the opaque master in native
+shader statistics; static desktop rendering does not establish a mobile budget.
+
+For an RGBA colour-and-cutout atlas, use TextureSampleParameter2D RGB to
+BaseColor and A to OpacityMask. Set `BLEND_Masked` first, then set the dependent
+`opacityMaskClipValue` in a subsequent call. Keep sRGB enabled for colour RGB;
+alpha remains the mask. Read back compression/alpha preservation and the actual
+RGBA texture, plus the MI texture override. The carrier in this test was a
+thin mesh card, not a DeferredDecal. Correct sample wiring does not prove
+orientation or surface contact; inspect each carrier's UV and grazing views.
+
+After finishing the graph, recompile the final masters and inspect a bounded
+new log interval. Keep historical construction failures separately: scanning
+all old log entries can misreport a repaired material as currently failed,
+while clearing logs would discard useful evidence. Save the intended masters,
+instances, mesh bindings and level, and verify their dirty state independently.
+
 ## Unlit world-height backdrop
 
 A second saved material used native `WorldPosition`, `ComponentMask`,
