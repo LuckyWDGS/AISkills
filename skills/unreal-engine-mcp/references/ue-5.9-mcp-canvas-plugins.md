@@ -7,6 +7,12 @@
 服务要求见 [ue-5.9-production-feature-matrix.md](ue-5.9-production-feature-matrix.md)。
 2026-11-11 的 enabled=false 记录不能代表本次实例；本次也没有 UE 5.8 live 回归。
 
+同日后续已完成外部 Codex 图像生成、离屏 MRG 三通道静帧与原始深度检查，发现并
+规避了 actor 相机切换的时序问题。Canvas sidecar 后续目录为 132 项；原生生成模型
+仍无可执行 binding。按用户选择未配置/批准模型，详见
+[生成与实际渲染验收](ue-5.9-canvas-generation-render.md)。下文初始插件检查的
+“前端未 attach / 零项”保留为历史观察，不能代表后续可用状态。
+
 ## 先区分五个名字
 
 | 插件面板名称 | 技术名与作用 | 什么时候需要 | 源码声明的默认值 |
@@ -90,8 +96,9 @@ Tool Search 模式用发现/派发 meta-tools 代替大量 registry 工具的顶
 `UnrealCanvasAnnotationsEditor.UnrealCanvasSpatialAnnotationToolset` 与
 `UnrealCanvasAnnotationsEditor.UnrealCanvasSpatialAnnotationEditorSubsystem`。
 这解释了为什么只找名为 `UnrealCanvasBridge` 的 toolset 会漏掉已可调用的 UE 侧工具。
-七项直接读取中六项属于 Bridge、一项是 Annotations；本轮没有编译、PIE、渲染或
-生成验收，不能把局部读写通过描述为完整 Canvas 工作流通过。
+七项直接读取中六项属于 Bridge、一项是 Annotations；上述插件专项检查没有编译、
+PIE、渲染或生成验收。后续渲染证据另见本页开头链接；局部读写不能描述为完整
+Canvas 图工作流通过。
 
 ## Metadata 在 5.9 的替代范围
 

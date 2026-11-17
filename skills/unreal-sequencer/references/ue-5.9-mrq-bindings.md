@@ -8,6 +8,11 @@ run an executor or validate rendered frames. Treat this as an execution route
 to verify on the target, separate from the
 [saved background camera helper](ue-5.9-sequencer.md#native-camera-helper-no-open-timeline-required).
 
+A later 2026-11-16 test rendered a dedicated 12-frame sequence through Canvas
+`TriggerSequenceRender` in an isolated offscreen editor. That evidence is
+described below; it does not retroactively validate the classic MRQ migration
+recipe or an existing gameplay sequence.
+
 ## Classic MRQ may reuse a gameplay sequence actor
 
 `UMoviePipeline::InitializeLevelSequenceActor` in the installed
@@ -110,3 +115,43 @@ cancel only the owned executor. Require a successful completion callback, no
 unresolved error result, and decoded frames matching the requested count, size,
 rate and cuts. File growth or `is_rendering=false` alone is insufficient. Follow
 [runtime/render acceptance](runtime-acceptance.md) for the observable result.
+
+## Verified Canvas sequence render: 12 frames, three captures
+
+On 2026-11-16, the same 5.9 Preview build rendered a new, disposable sequence
+with a placed-camera possessable, Transform animation and CameraCuts, at
+24 fps over `[0,12)`. The original gameplay sequence was not edited or used
+as this render fixture. Read the core
+[Canvas render reference](../../unreal-engine-mcp/references/ue-5.9-canvas-generation-render.md)
+for direct-tool discovery, process isolation and the separate still-camera bug.
+
+After checking the exact live schema, `TriggerSequenceRender` received the
+fixture's explicit `SequencePath`, `CameraSource: {"mode":"sequence"}`, custom
+320×180 with `matchAspect:false`, all ViewportLookFlags false, and the verified
+`UseWorldNormals:"True"` variable. It completed once; no timeline was opened.
+This route always uses PIE and has no `ExecutionMode` or per-call frame-range
+override. Bound the fixture's playback and cut sections before submitting.
+
+The returned text blocks named capture directories under a unique
+`Saved/UnrealCanvasSequenceRender/<run>/` directory. The three expected capture
+identities were `DefaultLayer/beauty`, `DefaultLayer/depth` and
+`DefaultLayer/normal`. Each had 12 decoded 320×180 PNGs, consecutive frame
+numbers 0000–0011, fps=24 and startFrame=0. Use each returned `filePattern`:
+the beauty pattern was `frame.Layer1.%04d.png`, not the schema description's
+generic example `frame.%04d.png`. Multiple captures can share a directory;
+count files matching the capture's pattern, not every PNG in that folder.
+
+All frames had scene content and distinct hashes. Visual inspection of frames
+0, 5 and 11 showed coherent camera motion in beauty, depth and normals. A local
+H.264 preview encoded from the beauty frames was decoded successfully: 12 frames,
+24 fps, 0.5 seconds, 320×180, silent. This is a render-contract test, not final
+cinematic-quality approval or audio validation.
+
+PIE ended; camera actor transform/lens, the free viewport camera, actor set,
+selection, open assets/timeline, dirty packages and the existing queue matched
+their pre-render values. The offscreen viewport's *pixel dimensions* changed
+from 387×90 to 383×86, so do not claim the complete UI layout was identical.
+The original map and gameplay sequence file hashes stayed unchanged. The
+test sequence was removed after output inspection; the render log segment
+contained no errors or warnings. These results do not establish classic MRQ,
+arbitrary bindings, long sequences, audio, Control Rig or UE 5.8 coverage.

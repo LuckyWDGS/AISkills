@@ -123,8 +123,14 @@ PIE。首次冷启动曾在 PSO 创建收尾耗时超过 45 秒的测试 deadlin
 Canvas 计数来自启动完毕后的新 discovery，不与旧 1,803 简单相加；客户端复用
 启动期 inventory 曾只见 4 项，`reinitialize()` 后恢复完整清单。插件作用、端点、
 首次启动 Python 依赖安装和具体读取/标注边界见
-[MCP / Canvas 插件](ue-5.9-mcp-canvas-plugins.md)。未验证 Canvas 生成、实际
-GBuffer/MRG 渲染、CommonUI、全部 DPI/设备或 UE 5.8 live 回归。详细工作流见
+[MCP / Canvas 插件](ue-5.9-mcp-canvas-plugins.md)。同日后续又验证了 Codex 外部图像
+生成，以及独立离屏实例的 MRG beauty/depth/normal、RawDepth 和 SceneCapture
+诊断图；发现 actor 模式可在更新视口前取到旧相机，已验证独占离屏实例中先读回
+自由视口再渲染的规避路线，见[生成/渲染验收](ue-5.9-canvas-generation-render.md)。
+另建独立 12 帧/24 fps 序列完成三通道 320×180 输出、相机运动与 PIE 恢复检查；
+测试资产清理，原地图/游戏 Intro 文件哈希不变。短片不扩大为电影级质量或音频验收。
+Canvas 原生生成模型未配置/批准，按用户选择未执行；CommonUI、全部 DPI/设备及
+UE 5.8 live 回归仍未验证。详细工作流见
 [UI](ue-5.9-ui-workflows.md)、[存档/设置](ue-5.9-game-systems.md) 和
 [独立包验收](game-production.md#后台独立包的输入存档与退出证据)。
 

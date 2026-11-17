@@ -30,11 +30,11 @@ Annotations owner；顶层另有 66 个直接工具和 4 个 meta-tools。目录
 
 | 功能 | 5.8 → 5.9 安装/官方差别 | 当前实例证据 | 可采用的路线及本轮验收 |
 |---|---|---|---|
-| Unreal Canvas | 官方新增 Experimental 工作空间；本安装新增 Annotations、Bridge、Graph 三包 | 2026-11-11 三包 enabled=false；2026-11-16 Bridge/Annotations 已启用，直接工具和两个 Annotation owner 已发现，sidecar v0.21.0 ready | 六项 Bridge 读取及 Annotation scratch 创建/修改/读回/gather/删除通过；前端未 attach，远端目录为空；未验渲染、图工作流或生成内容，详见[插件实测](ue-5.9-mcp-canvas-plugins.md) |
+| Unreal Canvas | 官方新增 Experimental 工作空间；本安装新增 Annotations、Bridge、Graph 三包 | 2026-11-11 三包 enabled=false；2026-11-16 已启用相关插件；sidecar v0.21.0 后续 MCP 目录为 132 项，image-generator 可执行列表为空 | 六项 Bridge 读取、Annotation scratch 生命周期、MRG 三通道静帧/原始深度及 12 帧短序列通过；Codex 外部生图另验通过且尺寸有偏差；Canvas 原生生成和图执行未测，详见[生成/渲染实测](ue-5.9-canvas-generation-render.md) |
 | AI 动画 | `AnimGen` 两版本已有；新增 `UAFAnimGen`、`AnimGenOffline`、`Kimodo` | 四包均未启用；AnimationAssistant 的 SequencerDirector 工具不等于文本生成 | 先核对模型/骨架/依赖，再查启用后的公开 Python 或原生 schema；未下载、未生成、未重定向 |
 | Forge | 官方定义为编辑器中的一组 **web-based designer tools** | 当前安装未发现同名插件；无同名 live toolset | 先定位具体工具、入口和服务；目前没有可确认的自动化合同，不能发明 `Forge.*` 调用 |
 | Fab 目录/库/安装 MCP | 官方公告新增目录搜索、库浏览、安装免费或已购资产 | 当前无 Fab toolset，`GetPluginInfo("Fab")` 明确未找到；旧 5.8 商店插件存在，5.9 安装无同名描述文件 | 先解决当前构建的官方集成/登录，再发现 schema；本轮未登录、检索、购买或安装资产 |
-| Fab 图像/网格生成 | 官方 notes 另列为 generative-service integrations | 当前没有生成服务 schema；不能与传统商店插件或目录 MCP 混为一项 | 核对具体服务、账户、额度/费用与授权；本轮未调用外部生成 |
+| Fab 图像/网格生成 | 官方 notes 另列为 generative-service integrations | 当前没有可确认的 Fab 专属生成调用合同；不能与传统商店插件或目录 MCP 混为一项 | 核对具体服务、账户、额度/费用与授权；未验 Fab 生成，另一次 Codex 图像服务调用不算 Fab 覆盖 |
 | Lumen World Cache | 本安装新增渲染器实现，官方说明需 Hardware Ray Tracing、按项目开启 | 原生 Console 可读；`Supported=false`、`Allowed=true` | 当前没有启用；只读配置和能力门槛通过，画质/帧预算未测 |
 | AVBOIT | 本安装新增实现；官方标题写作“ABVOIT”，正文/源码/CVar 使用 **AVBOIT** | `r.OIT.Method=0`；Support=1、Nanite=1、NonNanite=0 | 当前未选择 AVBOIT；只能确认支持配置，未做透明叠层画质/开销测试 |
 | DynamicWind | 两版本都包含实验插件；5.9 notes 说明骨骼植被、局部力等行为 | discovered、enabled=false；无专属 schema | 公开源有 wind/force/push-capsule API 候选；未配植被资产、未模拟，不应把普通 WPO 摆动说成同一功能 |
@@ -87,14 +87,19 @@ OpenAI key。独立注释和采集工具本身不等于外部生成调用。
 2026-11-16 的插件状态、直接 MCP 工具读取、临时标注生命周期及 sidecar ready
 已有专项证据，见 [MCP / Canvas 插件](ue-5.9-mcp-canvas-plugins.md)。启动 slow task
 期间缓存的目录曾只含四个 meta-tools；刷新 client 后恢复完整发现，不能将早期
-目录当作工具缺失。前端未 attach 时的零项远端目录与 UE 侧直接工具是不同注册面。
+目录当作工具缺失。前端未 attach 时的零项远端目录与 UE 侧直接工具是不同注册面；
+同日后续 fresh discovery 已取得 132 项 sidecar 工具，`get_graph_docs` 读取成功，
+`list_models` 的 image-generator 列表仍为空。
 
 进入实际 Canvas 任务时：先限定功能和插件，核对该步骤的依赖及需要连接的 server；
 如需重启，保护当前任务和未保存资产。重连后先查 fresh identity 和 live schema。
 只有调用生成模型的步骤才继续核对模型、service registry 与 provider。只提供所需
 认证，不把 key、模型缓存或服务运行产物写进 skill 仓库。采集、生成、导入资产
 绑定与最终画面分别验收。2026-11-11 审计没有启用或启动服务；2026-11-16 补验
-覆盖启用后的局部读写与本地 sidecar 启动，没有执行模型生成或渲染验收。
+的初始检查覆盖局部读写与本地 sidecar 启动。后续新增的外部 Codex 生图、真实 MRG
+静帧和原始深度，以及 actor 相机时序问题，见
+[生成与实际渲染验收](ue-5.9-canvas-generation-render.md)；没有据此扩大为 Canvas
+原生生成节点或 AI 动画通过。
 
 主要安装源码（均相对 `Engine/`）：
 
