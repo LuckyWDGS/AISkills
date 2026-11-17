@@ -178,6 +178,7 @@ Annotation-only work does not justify PIE or whole-graph rearrangement.
 | 5.9 data-driven gameplay, GAS inspection, sockets/physics, saves/settings/localization and scoped automation | [Game systems](references/ue-5.9-game-systems.md) |
 | 5.9 Unreal MCP versus MCP Client, Metadata, Canvas Bridge/Annotations, direct-tool discovery and plugin checks | [MCP / Canvas plugins](references/ue-5.9-mcp-canvas-plugins.md) |
 | Canvas model availability, Codex image generation, isolated MRG renders and the actor-camera timing issue | [Generation / render verification](references/ue-5.9-canvas-generation-render.md) |
+| Canvas local mesh graphs, dynamic GeometryScript parameters, result revisions and StaticMesh import | [Canvas mesh generation](references/ue-5.9-canvas-mesh.md) |
 | 5.9 Canvas, AI animation, Fab/Forge, Lumen/OIT/wind and Web target evidence/dependencies | [Production feature matrix](references/ue-5.9-production-feature-matrix.md) |
 | 5.9 registered capability overview, measured improvements and remaining gaps | [5.9 audit](references/ue-5.9-preview-audit.md) |
 | What changed from 5.8 skills, callable domains lacking helpers and evidence levels | [Tool coverage](references/ue-5.9-tool-coverage.md) |

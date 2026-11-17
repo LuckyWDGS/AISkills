@@ -137,3 +137,7 @@ still 默认写 `Saved/UnrealCanvasBridgeRender/beauty.png`、`depth.png`、`nor
 自有测试序列已删除；离屏 viewport 像素尺寸有变化，不能称全部 UI 状态一致。
 这只是 0.5 秒渲染合同验收。序列的绑定、队列和 PIE 所有权另读
 [MRQ/MRG 路线](../../unreal-sequencer/references/ue-5.9-mrq-bindings.md)。
+
+同日后续的 Mesh 请求已通过 Canvas 原生图执行本地 GeometryScript，生成星形
+GLB 并导入 StaticMesh；动态参数、结果锁与验收见 [Canvas Mesh](ue-5.9-canvas-mesh.md)。
+这是新增的程序化图执行证据，不能改写本次未执行 AI 生成节点的历史结论。

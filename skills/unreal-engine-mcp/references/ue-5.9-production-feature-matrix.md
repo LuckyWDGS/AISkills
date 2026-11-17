@@ -30,7 +30,7 @@ Annotations owner；顶层另有 66 个直接工具和 4 个 meta-tools。目录
 
 | 功能 | 5.8 → 5.9 安装/官方差别 | 当前实例证据 | 可采用的路线及本轮验收 |
 |---|---|---|---|
-| Unreal Canvas | 官方新增 Experimental 工作空间；本安装新增 Annotations、Bridge、Graph 三包 | 2026-11-11 三包 enabled=false；2026-11-16 已启用相关插件；sidecar v0.21.0 后续 MCP 目录为 132 项，image-generator 可执行列表为空 | 六项 Bridge 读取、Annotation scratch 生命周期、MRG 三通道静帧/原始深度及 12 帧短序列通过；Codex 外部生图另验通过且尺寸有偏差；Canvas 原生生成和图执行未测，详见[生成/渲染实测](ue-5.9-canvas-generation-render.md) |
+| Unreal Canvas | 官方新增 Experimental 工作空间；本安装新增 Annotations、Bridge、Graph 三包 | 2026-11-11 三包 enabled=false；2026-11-16 已启用相关插件；sidecar v0.21.0 后续 MCP 目录为 132 项，image-generator 可执行列表为空 | 六项 Bridge 读取、Annotation scratch 生命周期、MRG 三通道静帧/原始深度及 12 帧短序列通过；Codex 外部生图另验通过且尺寸有偏差；后续已通过原生图生成程序化星形 GLB 并导入 StaticMesh，见[本地 Mesh](ue-5.9-canvas-mesh.md)；AI Mesh 模型列表为空，原生 AI 生成未测；渲染另见[生成/渲染实测](ue-5.9-canvas-generation-render.md) |
 | AI 动画 | `AnimGen` 两版本已有；新增 `UAFAnimGen`、`AnimGenOffline`、`Kimodo` | 四包均未启用；AnimationAssistant 的 SequencerDirector 工具不等于文本生成 | 先核对模型/骨架/依赖，再查启用后的公开 Python 或原生 schema；未下载、未生成、未重定向 |
 | Forge | 官方定义为编辑器中的一组 **web-based designer tools** | 当前安装未发现同名插件；无同名 live toolset | 先定位具体工具、入口和服务；目前没有可确认的自动化合同，不能发明 `Forge.*` 调用 |
 | Fab 目录/库/安装 MCP | 官方公告新增目录搜索、库浏览、安装免费或已购资产 | 当前无 Fab toolset，`GetPluginInfo("Fab")` 明确未找到；旧 5.8 商店插件存在，5.9 安装无同名描述文件 | 先解决当前构建的官方集成/登录，再发现 schema；本轮未登录、检索、购买或安装资产 |
