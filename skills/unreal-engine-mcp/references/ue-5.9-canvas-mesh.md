@@ -87,3 +87,74 @@ UObject 引用的 `StaticMeshToolset` 用 `/Package/Asset.Asset` 完整对象路
 
 原始调用、失败首版、修订 ID、文件哈希及机器路径保存在忽略的 session；交付 GLB、
 原生缩略图和报告单独归档。AI Mesh 生成与 UE 5.8 live 回归仍未覆盖。
+
+## 复杂装配：分批原生建模
+
+2026-11-17，同一构建扩展到包含 132 个构件的飞船。变截面机身/座舱使用
+`Primitives.AppendSweepPolygon`，机翼用 `AppendSimpleExtrudePolygon`，发动机
+组合 cylinder/cone/torus 和 `AppendRevolvePolygon`。扫掠的二维截面位于局部
+YZ，路径变换的 X 沿路径；`SweepPath` 的 transform 列表项使用
+`{Rotation: [pitch,yaw,roll], Translation: [x,y,z], Scale3D: [sx,sy,sz]}`。
+先用小样确认旋转方向：本次沿 XY 挤出的尾翼需要 Roll=-90 才朝向 +Z，+90
+的首版向下。不能只看参数名断定方向正确。
+
+很长的 Canvas Mesh Op 串联会反复导出、导入中间 GLB。本次 133 个操作节点的
+长链中途失败，返回 `Unreal ended the call without a result`，同时 UE 日志存在
+Interchange 资产路径名称预算警告。没有证明警告是唯一根因，也没有修改引擎。
+保留失败图后，使用该实例已暴露的 bare tool `RunMeshOps`，以短 `outputName`
+分五批生成完整结果成功；它仍是官方 Canvas Bridge MCP，不是自制桥或 UI 降级。
+
+适合复杂装配的已验证调用规则：
+
+- 每次 `ops` 最多 32 项；本次每批不超过 28 项，为最后的查询留空间。这里只是
+  本次批量大小，勿把 28 写成引擎限制。首批从空网格开始需 `createsGeometry`。
+- 后批使用上一批实际返回的 `path` 和该 GLB 的 SHA-256 `inputHash`；成功结果的
+  `inputSource=sidecar` 确认命中了无损 DynamicMesh 中间数据。保存每批结果；失败
+  后只处理未完成批，不盲目重跑已完成写入。显式验证拒绝与未知完成状态分别处理。
+- 操作使用 `{"op": live_id, "args": dotted_parameters, "inputs": ...}`。
+  列表输入为 `{"PolygonVertices": {"items": points}}`，不同于 Canvas 节点的
+  `listItems` 字段。以本次 live `ListMeshOps` 的参数、输入、`data`、`writes`
+  和 `query` 标志决定顺序。
+- 产生列表的操作必须放在该调用末尾。本次把
+  `Query.GetAllDegenerateTriangleIDs` 放在其他查询之前被明确拒绝；调整到末尾后
+  执行通过。不能因为名称带 Query 就忽略它的列表输出合同。
+- `PrimitiveOptions.MaterialID` 可以保留不同分区，但每次导出会把实际使用的 ID
+  压紧为材质 slots。本次按 ID 顺序逐组追加，始终保留之前各组，最终六分区完整；
+  任意跳号/删组/重排后必须重新检查 slot 映射，不能把旧 ID 当永久标识。
+- 完整 GLB 再用 `meshInput`（`meshSource="file"`、`sourcePath`）接
+  `createStaticMeshAsset`，运行整个有输出的 Graph。`write_graph` 只存路径，
+  不导入文件、不产生可见结果。最终修订仍使用 `prepare_graph_version`。
+
+原生操作最初给出占位材质。本次对导出 glTF 的六个材质设置金属度、粗糙度、
+基础色及发光，再由原生 Canvas 导入；前后几何 binary hash 一致。这个步骤是
+**材质整理**，不是 AI 生成或纹理烘焙，也不是 Mesh Op 自动生成了 PBR 艺术。
+导入后读取六个 MI 的 BaseColorFactor、MetallicFactor、RoughnessFactor 及
+EmissiveStrength，与 GLB 对照；不能仅检查 slot 数量。
+
+## 复杂网格验收与 Nanite 计数
+
+最终飞船 GLB 为 11,584 triangles、12,910 导出 vertices、6 个材质分区；原生
+DynamicMesh 为 6,024 vertices，差异来自属性接缝拆点。原生查询得到 132 个
+connected components、0 个开放边、0 个退化三角形、closed=true。这里的闭合
+仅表示每个构件闭合：装配中的相交壳体没有做整体布尔融合，不能据此宣称可制造
+实体、无自交或已经有游戏碰撞。UV0/法线存在也不等于已做唯一 UV 图集和贴图。
+
+导入遵循项目设置，可能自动启用 Nanite。`StaticMeshToolset.GetTriangleCount`
+和 `GetVertexCount` 读取传统 LOD render resources；对 Nanite 资产可能看到
+fallback 数量，不能与 GLB 原始三角数直接比较。本次首版读到 2,090 triangles，
+`IsNaniteMesh=true`，首次离屏截图也出现较粗细节，随后截图恢复；后者只支持
+资源/streaming 时序的判断，不是已确诊根因。
+
+本次约 1.2 万面的最终静态原型使用原生
+`SetNaniteEnabled(mesh, bEnabled=false)`，待 rebuild 后回读
+`IsNaniteMesh=false`，LOD0 triangles/vertices 与 GLB 完全相等，再保存指定 Mesh。
+这是此候选的选择，不是要求对其他资产关闭 Nanite。保留 Nanite 时应另查源几何
+和稳定后的画面，分别报告 source、fallback、实际渲染证据。
+
+复杂模型的视觉验收使用独立 `-RenderOffscreen` 编辑器和新展示地图，按
+显式相机 pose 调用 `SceneCaptureToolset.Capture`。本次 1600×1200 的前上、
+后上、侧面 Lit 和 Normal 图实际解码并检查，修正了尾翼和悬空装饰；最终
+Mesh/六个 MI/展示地图均 scoped 保存。用户原实例的地图、视口、PIE、actors、
+selection、open assets、dirty packages 前后一致。参数与图片证据留在 session。
+该结果是有材质的静态原型；没有驾驶舱内饰、骨骼/可动部件、飞行逻辑、碰撞或
+打包运行验收。蓝色座舱为不透明高光材质，不据此声称验证了透明玻璃或折射。
