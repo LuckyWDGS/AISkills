@@ -19,6 +19,7 @@ For live parameter/lifetime or deployment changes, select the relevant
 slot restoration, pooled reuse, instance custom data and target-platform cook.
 
 For UE 5.9, start with [verified native material control](references/ue-5.9-material-mcp.md).
+For imported mesh materials that change colour, gloss or transparency on reimport, use the [glTF instance checks](references/ue-5.9-material-mcp.md#reimported-gltf-material-instances).
 Use the sibling `unreal-engine-mcp/scripts/builtin_mcp.py` with live schemas for
 `EditorToolset.MaterialToolset`, `MaterialInstanceToolset`, `ObjectToolset`,
 `TextureToolset` and `AssetToolset`. Native graph writes, shader statistics and

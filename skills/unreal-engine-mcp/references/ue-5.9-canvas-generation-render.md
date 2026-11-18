@@ -112,6 +112,14 @@ actor 相机的等价渲染。
 `DefaultQuickRenderGraph` variable-override 与 `/Temp/.../QuickRenderSettings` 警告
 在成功复测仍出现，因此不能单凭这两个 warning 判定黑帧或成功。
 
+## 固定曝光与相机画幅
+
+窗边厨房使用固定曝光和受约束的竖幅相机。显式 `SceneCaptureToolset.Capture` 的 Lit 帧过曝，自由视口只同步位姿和水平 FOV 时还出现过黑边。要保留已保存相机的构图与后处理，在本任务独占的离屏编辑器使用下列路线。
+
+1. 核对地图和相机的完整对象路径。读 `GetViewportCamera` 确认当前是自由视口，再按上节设定位姿和 FOV。按完整路径解析已摆好的 CameraActor，调用公开的 `LevelEditorSubsystem.pilot_level_actor(actor)`。让编辑器至少更新一次，在后续 MCP 调用中确认 `GetViewportCamera.pilot.path` 正是该 actor。
+2. 调用 `TriggerMRGRender`，选择 `CameraSource.mode=viewport` 和 `ExecutionMode=EditorWorld`，请求与相机画幅相符的像素尺寸。在 `finally` 中调用 `eject_pilot_level_actor()` 解除本次 pilot。为每个机位单独留存 beauty PNG 及返回的 Camera 注解，核对位姿、水平 FOV、实际宽高、四边黑带和画面内容。
+3. 本构建有一次将奇数宽高各缩减一像素。如果要求精确比例，可以请求等比的偶数尺寸，例如 579 × 589 的参考图取 1158 × 1178。检查 PNG 原帧左上角，显存超预算的诊断字样也会进入成图。对照这一次的 `MRG memory report for frame` 核实显存用量。如果降低尺寸仍超预算，可以在自有包已保存、PIE 已停止后，重启该专用离屏实例并重新核实身份。本次相同机位和分辨率在新进程重拍后得到了干净原帧。
+
 ## 输出合同与验收
 
 本次 `TriggerMRGRender` schema 描述 PNG image，但**真实响应为带 annotations 的

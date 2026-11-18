@@ -1,6 +1,6 @@
 ---
 name: unreal-engine-mcp
-description: Build and debug Unreal Engine 5.8/5.9 games through Epic MCP. Author Blueprints, characters, Behavior Trees, animation, input, UMG, levels and gameplay; connect material, Niagara and Sequencer skills for complete demos. Discover live schemas, compile, save and verify runtime behavior with native tools and official Python.
+description: Build and debug Unreal Engine 5.8/5.9 games through Epic MCP. Author Blueprints, characters, Behavior Trees, animation, input, UMG, levels and gameplay. Reconstruct editable modular interiors from reference photos. Connect material, Niagara and Sequencer skills for complete demos. Discover live schemas, compile, save and verify runtime behavior with native tools and official Python.
 ---
 
 # Unreal Engine MCP
@@ -13,8 +13,9 @@ Never install a custom bridge or patch the engine to fill an automation gap.
 Follow [shared conventions](references/shared-conventions.md): background
 connections, Chinese module descriptions and stable module IDs, scoped saves,
 and separate structural, compile, editor-evaluation and runtime evidence.
-Do not open/focus an editor or timeline, move its camera, send keystrokes or
-use UI automation as a fallback.
+Keep the user's editor, timeline and viewport undisturbed. Use a dedicated,
+identity-checked offscreen editor when a render needs camera piloting. Keep OS
+keystrokes and UI automation out of MCP fallbacks.
 
 ## Connect to the intended editor
 
@@ -180,6 +181,7 @@ Annotation-only work does not justify PIE or whole-graph rearrangement.
 | Canvas model availability, Codex image generation, isolated MRG renders and the actor-camera timing issue | [Generation / render verification](references/ue-5.9-canvas-generation-render.md) |
 | Canvas mesh graphs, batched GeometryScript assemblies, material partitions and StaticMesh import | [Canvas mesh generation](references/ue-5.9-canvas-mesh.md) |
 | Reference-image hard-surface modeling, editable GLB assemblies, native import and multi-view checks | [Reference-guided static meshes](references/ue-5.9-reference-mesh.md) |
+| Rebuild an interior from a photo, fit the camera, place editable modules and test walkable space | [Photo to playable interior](references/ue-5.9-reference-interiors.md) |
 | 5.9 Canvas, AI animation, Fab/Forge, Lumen/OIT/wind and Web target evidence/dependencies | [Production feature matrix](references/ue-5.9-production-feature-matrix.md) |
 | 5.9 registered capability overview, measured improvements and remaining gaps | [5.9 audit](references/ue-5.9-preview-audit.md) |
 | What changed from 5.8 skills, callable domains lacking helpers and evidence levels | [Tool coverage](references/ue-5.9-tool-coverage.md) |

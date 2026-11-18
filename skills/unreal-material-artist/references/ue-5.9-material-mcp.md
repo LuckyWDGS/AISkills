@@ -144,6 +144,17 @@ World Cache/AVBOIT, Canvas generation or external Fab assets, first consult the
 [production-feature matrix](../../unreal-engine-mcp/references/ue-5.9-production-feature-matrix.md);
 ordinary material authoring does not test those services or renderer modes.
 
+## Reimported glTF material instances
+
+In the UE 5.9 kitchen scene, Interchange replaced meshes and returned newly created materials while reusing earlier instances and textures. Four reused instances still had their old `BaseColorFactor`. Their slots pointed to the expected materials, yet the oak and enamel colours were visibly different from the revised source.
+
+1. Read the source glTF material and the intended overrides for this asset. Compare `baseColorFactor` as linear RGBA, including the tint when a base-colour texture is present. Resolve `baseColorTexture.index → textures[index].source → images[source]` and match that image to the imported texture object in the target library. Compare roughness and metallic as separate factors.
+2. Read the actual instance parent and its `scalarParameterValues`, `vectorParameterValues` and `textureParameterValues` via `ObjectToolset.GetProperties`. These arrays describe explicit overrides. Where an entry is inherited, query the effective value from the parent/instance parameter contract. This Interchange parent exposed `BaseColorFactor`, `BaseColorTexture`, `RoughnessFactor` and `MetallicFactor`. Look up names on the active parent. For layered instances also preserve parameter association and index.
+3. For a source-owned global parameter with an unambiguous name, use `MaterialInstanceToolset.SetScalarParameter` or `SetVectorParameter` to correct a mismatch. For a wrong texture binding, the exposed `SetTextureParameter(instance, name, value)` takes the texture object reference. Check the exact returned path with `GetTextureParameter` before saving. The kitchen's texture bindings already matched. When the project has art-directed overrides, compare the previous import, the current MI and the revised source before changing it. Read each changed parameter back and verify both the mesh's named slot and the placed component's override. Check a close view under the scene's intended exposure before adjusting lighting or roughness again.
+4. If the import log flags an unsupported material on a window pane or bottle, inspect the slot's effective blend mode and `StaticMeshToolset.IsNaniteMesh`. For a mesh that needs translucency on this build, a tested path is `SetNaniteEnabled(mesh, bEnabled=false)`. This rebuilds the mesh. Save it, read its state back, and inspect transparency in the next UE render. Keep decisions about opaque geometry separate and measure target-platform cost where relevant.
+
+For module bounds, placement and saved-level checks, see [photo-based interiors](../../unreal-engine-mcp/references/ue-5.9-reference-interiors.md).
+
 ## Thin-translucent cockpit and masked markings
 
 A 5.9 Preview / CL 60351404 hard-surface asset used three model masters:
