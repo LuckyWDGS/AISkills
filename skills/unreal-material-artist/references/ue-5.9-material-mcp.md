@@ -153,7 +153,47 @@ In the UE 5.9 kitchen scene, Interchange replaced meshes and returned newly crea
 3. For a source-owned global parameter with an unambiguous name, use `MaterialInstanceToolset.SetScalarParameter` or `SetVectorParameter` to correct a mismatch. For a wrong texture binding, the exposed `SetTextureParameter(instance, name, value)` takes the texture object reference. Check the exact returned path with `GetTextureParameter` before saving. The kitchen's texture bindings already matched. When the project has art-directed overrides, compare the previous import, the current MI and the revised source before changing it. Read each changed parameter back and verify both the mesh's named slot and the placed component's override. Check a close view under the scene's intended exposure before adjusting lighting or roughness again.
 4. If the import log flags an unsupported material on a window pane or bottle, inspect the slot's effective blend mode and `StaticMeshToolset.IsNaniteMesh`. For a mesh that needs translucency on this build, a tested path is `SetNaniteEnabled(mesh, bEnabled=false)`. This rebuilds the mesh. Save it, read its state back, and inspect transparency in the next UE render. Keep decisions about opaque geometry separate and measure target-platform cost where relevant.
 
-For module bounds, placement and saved-level checks, see [photo-based interiors](../../unreal-engine-mcp/references/ue-5.9-reference-interiors.md).
+For module bounds, placement and saved-level checks, see [photo-based interiors](../../unreal-engine-mcp/references/ue-5.9-reference-interiors.md). For three-way review and selected updates to global glTF MI parameters, use [the reimport workflow](../../unreal-engine-mcp/references/ue-5.9-reimport-reconciliation.md).
+
+## Fixed-camera surface comparisons
+
+Use the approved camera and manual exposure. Record its actor path, pose, FOV,
+aspect ratio, output dimensions, render pass and the rectangle occupied by the
+surface. Photograph the full composition and a grazing close-up. Repeat the
+baseline once to measure variation from the renderer. Compare one material or
+parameter family at a time, then render the combined choice. On a modular
+interior, overriding a named component slot keeps the same mesh, UVs, camera
+and lights across both frames.
+
+In the tested 5.9 glTF Substrate parent, enumerate the available switch and
+texture parameter names first. Use a child of the imported MI. Import the
+metallic/roughness image as linear data (`sRGB=false`, `TC_Masks`).
+The green channel encodes roughness and blue encodes metallic. When the map
+already contains the target roughness, set `RoughnessFactor=1`. A white
+blue channel retains the inherited metallic factor. Pair
+`MetallicRoughnessTexture` with `bHasMetallicRoughnessTexture=true`.
+For a separate tangent-space normal trial, parent a second MI to that child,
+use `TC_Normalmap`, disable sRGB, and pair `NormalTexture` with
+`bHasNormalTexture=true`. These exact names belong to this parent. Use the
+native MI getters to read back the texture, switch and effective scalar, then
+check the binding on the actual component by slot name.
+
+The kitchen comparison used a 1080 × 720 sink shot. In a 275 × 46 pixel region
+on the basin, the mean absolute RGB difference between repeated baseline
+frames was 0.14 on an 8-bit scale. Strong directional roughness changed that
+region by 11.87 and left broad stripes. A finer, lower-amplitude roughness
+map changed the same region by 0.78 against its matching geometry baseline.
+We retained the fine brush on the metal. The tile and quartz trials included
+separate roughness-only and roughness-plus-normal frames. Their close-ups
+gave too little visual improvement to justify promoting the additional maps.
+Those numbers describe the named captures. Use each shot's own repeat and
+surface region to interpret its result.
+
+Static switch edits in a child can leave an engine master marked dirty in
+the test editor. Inspect its pre-test dirty state. Save only the candidate
+packages. In this isolated run, reloading the previously clean master from
+disk cleared that transient change and its file hash was unchanged across
+the reload. Inspect the final candidate after reloading.
 
 ## Thin-translucent cockpit and masked markings
 

@@ -181,7 +181,8 @@ Annotation-only work does not justify PIE or whole-graph rearrangement.
 | Canvas model availability, Codex image generation, isolated MRG renders and the actor-camera timing issue | [Generation / render verification](references/ue-5.9-canvas-generation-render.md) |
 | Canvas mesh graphs, batched GeometryScript assemblies, material partitions and StaticMesh import | [Canvas mesh generation](references/ue-5.9-canvas-mesh.md) |
 | Reference-image hard-surface modeling, editable GLB assemblies, native import and multi-view checks | [Reference-guided static meshes](references/ue-5.9-reference-mesh.md) |
-| Rebuild an interior from a photo, fit the camera, place editable modules and test walkable space | [Photo to playable interior](references/ue-5.9-reference-interiors.md) |
+| Rebuild an interior, validate a graybox, compare the saved camera and test lighting in fixed shots | [Photo to playable interior](references/ue-5.9-reference-interiors.md), [camera and cabinet checks](references/ue-5.9-reference-camera-qa.md) |
+| Reimport modular scenes while preserving manual edits, or trace a blocked aisle and measure a packaged walkthrough | [Three-way reimport](references/ue-5.9-reimport-reconciliation.md), [packaged movement and profiling](references/ue-5.9-interior-walkthrough.md) |
 | 5.9 Canvas, AI animation, Fab/Forge, Lumen/OIT/wind and Web target evidence/dependencies | [Production feature matrix](references/ue-5.9-production-feature-matrix.md) |
 | 5.9 registered capability overview, measured improvements and remaining gaps | [5.9 audit](references/ue-5.9-preview-audit.md) |
 | What changed from 5.8 skills, callable domains lacking helpers and evidence levels | [Tool coverage](references/ue-5.9-tool-coverage.md) |

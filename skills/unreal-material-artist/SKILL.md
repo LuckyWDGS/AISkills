@@ -20,6 +20,7 @@ slot restoration, pooled reuse, instance custom data and target-platform cook.
 
 For UE 5.9, start with [verified native material control](references/ue-5.9-material-mcp.md).
 For imported mesh materials that change colour, gloss or transparency on reimport, use the [glTF instance checks](references/ue-5.9-material-mcp.md#reimported-gltf-material-instances).
+For controlled tile, stone and metal comparisons, use [fixed-camera surface comparisons](references/ue-5.9-material-mcp.md#fixed-camera-surface-comparisons).
 Use the sibling `unreal-engine-mcp/scripts/builtin_mcp.py` with live schemas for
 `EditorToolset.MaterialToolset`, `MaterialInstanceToolset`, `ObjectToolset`,
 `TextureToolset` and `AssetToolset`. Native graph writes, shader statistics and
