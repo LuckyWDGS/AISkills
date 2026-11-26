@@ -1,7 +1,7 @@
 interface:
   display_name: "VPS 自用节点搭建与排障"
-  short_description: "维护自用 VPS 节点与订阅，验证 BBR、DNS 故障及国内软件网站直连"
-  default_prompt: "使用 $vps-proxy-deploy 按当前环境维护自用 VPS，完成所需的 BBR、DNS 或国内服务分流设置与验证。"
+  short_description: "测试 VPS 直连和中转，多库核对住宅属性与信誉，维护订阅、DNS、分流及 WebRTC/CLI 出口保护"
+  default_prompt: "使用 $vps-proxy-deploy 按需部署并验证我提供的 VPS 与最终订阅，测路线时核对实际路径和出口质量，本机变更前先报告并等我确认。"
 
 policy:
   allow_implicit_invocation: true
