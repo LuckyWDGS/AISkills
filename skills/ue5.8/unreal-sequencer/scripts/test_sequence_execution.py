@@ -124,6 +124,16 @@ class SessionTests(unittest.TestCase):
                 raise ValueError('failed')
         self.assertIsNone(state['current'])
 
+    def test_live_none_string_means_no_prior_sequence(self):
+        editor, state, _, new = ui_editor()
+        state['current'] = 'None'                      # what get_current_sequence returns live when nothing is open
+        before = editor.sequence_state(allow_editor_ui=True)
+        self.assertEqual(before, {'sequence': None})
+        with editor.sequence_session(new, before):
+            pass
+        self.assertIsNone(state['current'])
+        self.assertFalse(any(c.get('tool', '').endswith('set_playhead_frame') for c in editor.calls))
+
     def test_exception_restores_prior_sequence_and_playhead(self):
         editor, state, old, new = ui_editor()
         before = editor.sequence_state(allow_editor_ui=True)
@@ -302,7 +312,7 @@ class EvidenceTests(unittest.TestCase):
         session.__exit__.side_effect = lambda *args: events.append('close') or False
         editor.sequence_session.return_value = session
         with patch('sequence_sample.sample', side_effect=lambda *args: {args[2][0]: {'bindings': {}}}), \
-             patch('sequence_sample.occlusion_checks', side_effect=lambda *args: events.append(f'trace{args[-1]}') or []):
+             patch('sequence_sample.occlusion_checks', side_effect=lambda *args: events.append(f'trace{args[3]}') or []):
             sample_session(editor, '/Game/T/LS', [0, 20], [], {'bindings': []}, {}, allow_editor_ui=True)
         self.assertEqual(events, ['trace0', 'trace20', 'close'])
 

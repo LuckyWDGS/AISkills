@@ -97,9 +97,15 @@ restore previous idle root sequence/frame/speed/loop (or close our own new tab)
   (`bThrottleCPUWhenNotForeground`) on, an unfocused editor ticks at 3 fps and answers one
   tool call per tick: 0.333 s per call measured. With it off: 0.024 s. Read it through
   `ConfigSettingsToolset` before a long build (`Editor.background_throttle`).
-- `Editor.unthrottled(True)` (`--unthrottle`) sets it to false with `SetSectionProperties`,
-  never calls `SaveSection`, and restores and re-reads it afterwards, also when the build fails.
-  It changes a user preference for the duration: use it with the user's consent. Same plan,
+- `Editor.unthrottled(True)` (`--unthrottle`) sets it to false with `SetSectionProperties` and
+  sets it back and re-reads it afterwards, also when the build fails. **The change is not
+  in-memory:** `SetSectionProperties` rewrites the user's global
+  `%LOCALAPPDATA%/UnrealEngine/<version>/Saved/Config/WindowsEditor/EditorSettings.ini`
+  within a second, without `SaveSection` (measured). It is one preference for every project of
+  that engine version, so use it only with the user's consent. An editor crash or a killed run
+  leaves it off; the helper writes a marker (`throttle-restore.json` in the client state
+  directory) before the change, and the next `unthrottled()` call, with or without the flag,
+  turns the preference back on and reports `recovered`. Check the ini after a crash. Same plan,
   two cameras and 48 keys: 34.9 s throttled, 4.7 s unthrottled.
 - ProgrammaticToolset scripts save HTTP round trips, not ticks. 30 keys took 10.0 s as single
   calls and 8.0 s in one script while throttled; 0.86 s as single calls unthrottled; a whole
@@ -130,6 +136,10 @@ restore previous idle root sequence/frame/speed/loop (or close our own new tab)
   is named after the default object (`Default  Cine Camera Actor`); rename it.
   A Blueprint class default object (`/Game/X/BP.Default__BP_C`) follows the same rule but was
   not run live.
+- **Opened and closed safely:** background spawnables (camera and `SkeletalMeshActor` from class default objects), with template edits, cuts, animation, audio and event sections, were opened in Sequencer, evaluated, closed, reopened, closed and deleted in a disposable project without a crash. Evaluated values matched: camera transform at three frames, static lens (focal 50, f/4, manual focus 500), character mesh and keyed transform.
+- **Character as a spawnable:** `add_spawnable_from_instance` with `/Script/Engine.Default__SkeletalMeshActor`, `skeletalMeshAsset` written on the template's `SkeletalMeshComponent0` through `ObjectTools`, then a `MovieSceneSkeletalAnimationTrack` section with `set_section_animation`. On evaluation the actor spawned with the mesh, followed its transform keys and switched to `AnimationCustomMode`; the pose itself was not inspected.
+- **Audio:** `add_track_to_sequence` with `/Script/MovieSceneTracks.MovieSceneAudioTrack`, `add_section`, and the section's `sound` property through `ObjectTools`, read back. An event trigger section can be created, but no tool binds its event to a function.
+- `set_evaluation_type(sequence, "frame_locked")` returned true and `get_evaluation_type` still read `WITH_SUB_FRAMES`; do not rely on that setter without reading back.
 - **Spawnable template and static lens:** the template of a background spawnable is
   `<sequence>:MovieScene_0.Default__<Class>_<N>` with N counting up per sequence, and its
   camera component is `.CameraComponent` (`CineCameraComponent`). `ObjectTools.set_properties`
@@ -225,8 +235,8 @@ subsystem; treat it as a candidate until a live call confirms it.
 | Gap | Workaround |
 | --- | --- |
 | `add_spawnable_from_class` requires an active target timeline, returns an invalid proxy otherwise | official `add_spawnable_from_instance` with the class default object (`Editor.add_spawnable_from_class`); no `open_sequence` |
-| No background route for level-actor (possessable) bindings: `add_actors` needs the open timeline | UI workflow on request; the background builder refuses `actors[]` before writing |
-| No background route for animated lens values: the component binding and its property tracks come from `create_camera` | static lens on the spawnable template (`Editor.set_template_lens`); animation through the UI workflow. A float track on the actor binding with path `CameraComponent.CurrentFocalLength` can be created, but its evaluation was not verified |
+| No background route for level-actor (possessable) bindings: `add_actors` needs the open timeline | UI workflow on request; the background builder refuses `actors[]` before writing. A character or prop that only has to appear in the shot is a spawnable instead (`spawnables[]`) |
+| No background route for animated lens values: the component binding and its property tracks come from `create_camera` | static lens on the spawnable template (`Editor.set_template_lens`); animation through the UI workflow. Do not reach the component with a dotted path from the actor binding: [it crashes the editor](#crash-a-property-path-through-an-object-pointer-isolated-2026-11-25) |
 | `set_camera_cut_binding` raises the known pre-write "call() takes at most 0 arguments" | Stay on official MCP: `get_binding_id` + `ObjectTools.set_properties/get_properties` for the complete `cameraBindingId`; implemented by `Editor.bind_camera_cuts` |
 | No specialized getter reads a camera cut's camera | Official MCP `ObjectTools.get_properties` reads `cameraBindingId`, including binding resolution space (`sequence_inspect.py`) |
 | No setter for a shot/sub section's sequence | `ObjectTools.set_properties` on `subSequence` with readback (`Editor.add_shot_section`) |
@@ -235,6 +245,42 @@ subsystem; treat it as a candidate until a live call confirms it.
 | Legacy capture defaults to 24 fps and starts cold | set `settings.use_custom_frame_rate` / `custom_frame_rate` to the sequence rate; render pre-roll frames before the wanted frame (motion blur and TAA otherwise smear a single cold frame) |
 | Render completion callback never fires | retain `OnRenderMovieStopped`; require a successful callback AND fresh, decoded expected-size PNGs under the run's unique token directory. Without a callback, report unknown completion and inspect activity before starting another capture |
 | Python key times | `key.get_time(unreal.MovieSceneTimeUnit.DISPLAY_RATE)` for display-rate frames |
+
+## Crash: a property path through an object pointer (isolated 2026-11-25)
+
+A property track whose path steps through an object or component pointer corrupts memory and
+crashes the editor. Never create one. Four crashes on UE 5.8.4 CL 58902052, three of them
+reproduced on purpose in a disposable project, with a `MovieSceneFloatTrack` on a camera **actor** binding and
+`set_property_name_and_path(track, "CurrentFocalLength", "CameraComponent.CurrentFocalLength")`.
+
+- **Symptom:** the focal length never changes, and the editor dies with
+  `EXCEPTION_ACCESS_VIOLATION reading address 0xffffffffffffffff` when the sequence closes.
+  Opening the sequence is enough; no explicit evaluation is needed. Stack, resolved from the DLL
+  export tables: `AActor::Modify` <- `UWorld::DestroyActor` <-
+  `UMovieSceneSpawnableActorBindingBase::DestroySpawnedObjectInternal` <- ... <-
+  `FMovieSceneSpawnRegister::CleanUp` <- `FSequenceInstance::Finish` <- `close_level_sequence`.
+- **Cause (engine source):** `ResolvePropertyRecursive` in `TrackInstancePropertyBindings.cpp`
+  follows a dotted path through struct and array properties only. At an object property it takes
+  the final "probably a final float/integer" branch, records that property as the leaf and
+  ignores the rest of the path. The track then writes its key values into the pointer field
+  itself (here the actor's `CameraComponent`). Destroying the spawned actor reads the overwritten
+  pointer through `GetDefaultAttachComponent()`.
+- **Not the cause** (each opened, evaluated, closed, reopened, closed and deleted without a crash):
+  cameras and `SkeletalMeshActor`s spawned from class default objects, camera cuts, lens and mesh
+  written on spawnable templates, a skeletal animation section, audio and event sections,
+  component reads on the spawned actor, a float track on the actor's own `CustomTimeDilation`,
+  and all of these together. A camera made by `create_camera` crashes the same way once it has
+  the dotted-path track.
+- **Rule:** a property track goes on the binding that owns the property (the component binding
+  for component properties), and a dotted path may pass through struct properties only
+  (`FocusSettings.ManualFocusDistance`). `Editor.call` refuses any dotted `property_path`;
+  `Editor.set_struct_property_path` is the explicit route for a verified struct path.
+- A sequence that already contains such a track must not be opened: delete the track through
+  the explicit-reference tools (`remove_track`) first.
+
+Crash-prone experiments belong in a disposable project, never in the user's project. A crash
+also leaves the editor's autosaved copies of unsaved test assets under `Saved/Autosaves` and a
+restore entry in `PackageRestoreData.json`; remove both while the editor is closed.
 
 ## Editor-side side effects
 

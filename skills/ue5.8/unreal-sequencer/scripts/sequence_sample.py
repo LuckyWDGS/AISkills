@@ -27,7 +27,8 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
-SCHEMA_VERSION = "sequence_sample/2"
+SCHEMA_VERSION = "sequence_sample/3"
+LENS_PROPERTIES = ["currentFocalLength", "currentAperture", "focusSettings"]
 TOLERANCE = {"location": 1.0, "angle": 0.5, "focal": 0.1, "focus": 1.0, "aperture": 0.01}
 OCCLUSION_SLACK = 5.0   # cm a trace may stop short of the target's bounds before it counts as blocked
 
@@ -86,7 +87,17 @@ def check_keys(samples: dict[int, dict[str, Any]], planned: dict[str, Any]) -> l
     return checks
 
 
-def occlusion_checks(editor: Any, cameras: dict[str, Any], sample_row: dict, frame: int) -> list[dict[str, Any]]:
+def lens_state(props: Any) -> dict[str, Any]:
+    """Lens values from a CineCameraComponent property read; ObjectTools answers in camelCase."""
+    props = json.loads(props) if isinstance(props, str) else (props or {})
+    get = lambda data, name: data.get(name[0].lower() + name[1:], data.get(name))  # noqa: E731
+    focus = get(props, "FocusSettings") if isinstance(get(props, "FocusSettings"), dict) else {}
+    return {"CurrentFocalLength": get(props, "CurrentFocalLength"), "CurrentAperture": get(props, "CurrentAperture"),
+            "ManualFocusDistance": get(focus, "ManualFocusDistance"), "FocusMethod": get(focus, "FocusMethod")}
+
+
+def occlusion_checks(editor: Any, cameras: dict[str, Any], sample_row: dict, frame: int,
+                     spawnables: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Run immediately after evaluating this frame, using the sampled camera and current target."""
     from sequencer_tools.plan import ray_box_entry
 
@@ -103,7 +114,17 @@ def occlusion_checks(editor: Any, cameras: dict[str, Any], sample_row: dict, fra
                 continue
             origin = [transform["location"][a] for a in "xyz"]
             aim, box = key["look_at"], None
-            if isinstance(aim, str):
+            if isinstance(aim, str) and aim in (spawnables or {}):
+                # A spawnable of the same plan: use what this frame's evaluation spawned, not a level actor.
+                target = sample_row["bindings"].get(spawnables[aim]["binding"].replace("-", "").upper(), {})
+                if target.get("transform") is None:
+                    checks.append({"camera": camera_id, "frame": frame, "check": "line_of_sight", "ok": False,
+                                   "diff": {"missing": f"spawnable {aim} was not spawned at this frame"}})
+                    continue
+                box = target.get("bounds")
+                location = [target["transform"]["location"][a] for a in "xyz"]
+                aim = [location[0], location[1], location[2] + float(spawnables[aim].get("aim_height", 0.0))]
+            elif isinstance(aim, str):
                 actor = editor.find_actor(aim)
                 if actor is None:
                     checks.append({"camera": camera_id, "frame": frame, "check": "line_of_sight", "ok": False,
@@ -139,21 +160,28 @@ def sample(editor: Any, sequence: str, frames: list[int], cuts: list[dict[str, A
             for obj in editor.seq("get_bound_objects", binding=binding) or []:
                 state = row["bindings"].setdefault(key, {})
                 if "Component" in obj["refPath"].rsplit(".", 1)[-1]:
-                    props = editor.call("ObjectTools", "get_properties", instance=obj,
-                                        properties=["CurrentFocalLength", "CurrentAperture", "FocusSettings"]) or {}
-                    focus = props.get("FocusSettings") if isinstance(props.get("FocusSettings"), dict) else {}
-                    state["camera"] = {"CurrentFocalLength": props.get("CurrentFocalLength"),
-                                       "CurrentAperture": props.get("CurrentAperture"),
-                                       "ManualFocusDistance": focus.get("manualFocusDistance", focus.get("ManualFocusDistance")),
-                                       "FocusMethod": focus.get("focusMethod", focus.get("FocusMethod"))}
+                    state["camera"] = lens_state(editor.call("ObjectTools", "get_properties", instance=obj, properties=LENS_PROPERTIES))
                 else:
                     state["transform"] = editor.call("ActorTools", "get_actor_transform", actor=obj)
+                    if "Camera" in obj["refPath"].rsplit(".", 1)[-1]:
+                        # A background-built camera has no component binding: read the spawned actor's own component.
+                        component = {"refPath": obj["refPath"] + ".CameraComponent"}
+                        try:
+                            state["camera"] = lens_state(editor.call("ObjectTools", "get_properties", instance=component,
+                                                                     properties=LENS_PROPERTIES))
+                        except Exception:  # not a cine camera, or the component is named differently: leave the lens unread
+                            pass
+                    else:
+                        box = editor.call("ActorTools", "get_actor_bounds", actor=obj)
+                        if box and box.get("isValid", True):
+                            state["bounds"] = [[box["min"][a] for a in "xyz"], [box["max"][a] for a in "xyz"]]
         out[frame] = row
     return out
 
 
 def sample_session(editor: Any, sequence: str, frames: list[int], cuts: list[dict], dump: dict,
-                   cameras: dict, *, allow_editor_ui: bool = False, keep_open: bool = False) -> tuple[dict, list]:
+                   cameras: dict, *, allow_editor_ui: bool = False, keep_open: bool = False,
+                   spawnables: dict | None = None) -> tuple[dict, list]:
     from sequencer_tools.editor import object_ref
     state = editor.sequence_state(allow_editor_ui=allow_editor_ui)
     if editor.call("EditorAppToolset", "IsPIERunning") is not False:
@@ -163,7 +191,7 @@ def sample_session(editor: Any, sequence: str, frames: list[int], cuts: list[dic
         for frame in frames:
             row = sample(editor, sequence, [frame], cuts)
             attach_camera_state(row, dump)
-            sight.extend(occlusion_checks(editor, cameras, row[frame], frame))
+            sight.extend(occlusion_checks(editor, cameras, row[frame], frame, spawnables))
             samples.update(row)
     return samples, sight
 
@@ -198,14 +226,16 @@ def main(argv: list[str] | None = None) -> int:
     planned, result = {}, {}
     if args.apply_report:
         result = json.loads(args.apply_report.read_text(encoding="utf-8"))["result"]
-        planned = {**result["cameras"], **{label: info for label, info in result.get("actors", {}).items() if info.get("keys")}}
+        planned = {**result["cameras"], **{label: info for label, info in result.get("actors", {}).items() if info.get("keys")},
+                   **{sid: info for sid, info in result.get("spawnables", {}).items() if info.get("keys")}}
         frames |= {k["frame"] for info in planned.values() for k in info["keys"]}
     if not frames:
         frames = {dump["playback"][0], (dump["playback"][0] + dump["playback"][1]) // 2, dump["playback"][1] - 1}
     editor = Editor(args.project)
     try:
         samples, sight = sample_session(editor, args.sequence, sorted(frames), cuts, dump, result.get("cameras", {}),
-                                       allow_editor_ui=args.allow_editor_ui, keep_open=args.keep_open)
+                                       allow_editor_ui=args.allow_editor_ui, keep_open=args.keep_open,
+                                       spawnables=result.get("spawnables", {}))
     finally:
         editor.close()
     attach_camera_state(samples, dump)

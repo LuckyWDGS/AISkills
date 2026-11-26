@@ -83,6 +83,9 @@ sequence asset does not start with `LS_`.
 - **Background builds** are verified by structure and readback (bindings, key counts, cut
   bindings, template lens values, shot sections). That is not an evaluated frame: say which
   of the two you have.
+- **Rough framing without the UI:** `sequence_preview.py` captures the level from the camera key
+  poses. It shows whether the camera faces the set and whether the level blocks the view; it has
+  the viewport's field of view and none of the sequence's spawnables, so it is not the shot.
 - **Lint:** `sequence_inspect.py --strict --recursive` on the master must pass or each remaining
   finding is explained, including `metadata_unavailable` when Remote Execution is off.
 - **Renders only for named visual questions** (framing, readability against the background,

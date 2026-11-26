@@ -14,9 +14,10 @@ session, project guard and evidence rules; they apply here too.
 
 Background operation is the default, and the builder and the inspector work that way: no
 timeline is opened, focused or evaluated. A background build covers the sequence, spawnable
-cine cameras (transform keys and one static lens each), camera cuts, fades and a master's shot
-sections. Level-actor bindings, animated lens values, sampling and the legacy render act on
-the timeline open in Sequencer; those helpers refuse to run without `--allow-editor-ui`, which
+cine cameras (transform keys and one static lens each), characters and props that exist only in
+the sequence (skeletal or static mesh, transform keys, an animation section), camera cuts,
+audio, fades and a master's shot sections. Level-actor bindings, animated lens values, sampling
+and the legacy render act on the timeline open in Sequencer; those helpers refuse to run without `--allow-editor-ui`, which
 is only for a UI workflow the user asked for, never an automatic fallback. Run
 `pip install -r requirements.txt` for Pillow-based render evidence checks.
 
@@ -34,8 +35,9 @@ is only for a UI workflow the user asked for, never an automatic fallback. Run
    `python scripts/sequence_plan_apply.py plan.json`. Fix every error; read every warning.
 4. **Check the editor's pace.** An unfocused editor with "Use Less CPU when in Background"
    on answers one tool call per ~0.33 s; off, ~0.02 s. The builder reports this as a `hint`.
-   With the user's consent add `--unthrottle`: it turns the preference off in memory for the
-   build and restores it. Measured on the same plan: 35 s throttled, 4.7 s unthrottled.
+   With the user's consent add `--unthrottle`: it turns the preference off for the build and
+   back on afterwards. The preference is global and written to the user's settings file at
+   once; a crashed or killed run is undone by the next run. Measured on the same plan: 35 s throttled, 4.7 s unthrottled.
 5. **Build** in the background, shots first, then the master:
    `python scripts/sequence_plan_apply.py plan.json --execute --project <Project> --out <session>`.
    Prefer a new candidate path. Replacing an existing asset requires `--replace --backup-path
@@ -43,25 +45,31 @@ is only for a UI workflow the user asked for, never an automatic fallback. Run
    A similar shot is cheaper as `AssetTools.duplicate` of a built one plus key edits.
    A plan with `actors[]` or animated lens values is refused before any write; build that part
    with `--allow-editor-ui` only when the user asked for the Sequencer UI workflow.
-6. **Lint the result:** `python scripts/sequence_inspect.py /Game/.../LS_..._Master --project <Project> --out <session>/inspect --strict --recursive`
+6. **Look before asking for the UI.** `python scripts/sequence_preview.py --apply-report <session>/apply-report.json --project <Project> --out <session>/preview`
+   captures the level from each camera's first and last key pose without opening Sequencer or
+   moving the user's viewport. It answers "is the camera pointed at the set, is something in the
+   way"; it uses the viewport's field of view and shows nothing the sequence spawns.
+7. **Lint the result:** `python scripts/sequence_inspect.py /Game/.../LS_..._Master --project <Project> --out <session>/inspect --strict --recursive`
    (shot gaps/overlaps and shots without a sequence, camera-cut gaps/overlaps, unbound cuts,
    unused cameras, empty tracks/sections, missing animations, keys outside the range). Without
    Python Remote Execution it still reports the MCP structure and says what it could not read.
-7. **Verify with state:** for an explicitly requested UI evaluation,
+8. **Verify with state:** for an explicitly requested UI evaluation,
    `python scripts/sequence_sample.py /Game/.../LS_Name --allow-editor-ui --project <Project> --apply-report <session>/apply-report.json --out <session>/sample`.
    It checks camera/actor location, pitch/yaw/roll, focal length, manual focus and aperture
    where planned. It restores its prior idle root timeline on success or failure, preserving
    a user-selected replacement session. Playing or nested sessions refuse evaluation.
    Empty checks are `collected`, not passed. Quote measured values and coverage gaps.
-   A background build is verified by structure and readback only; say so.
-8. **Answer visual questions with renders**, never behaviour:
+   It reads background-built cameras (lens from the spawned actor's component), checks
+   spawnable keys and traces line of sight to a spawnable target. Until it has run, a
+   background build is verified by structure and readback only; say so.
+9. **Answer visual questions with renders**, never behaviour:
    for an explicitly requested capture UI workflow,
    `python scripts/sequence_render.py /Game/.../LS_Name --allow-editor-ui --project <Project> --frames 30,100 --question "..." --out <session>/render`,
    then look at each image and report the answer (framing, readability, subject in frame).
-9. **Check gameplay integration** with the relevant [runtime cases](references/runtime-acceptance.md).
+10. **Check gameplay integration** with the relevant [runtime cases](references/runtime-acceptance.md).
    Timeline samples do not prove the game's active camera, event firing, skeletal playback,
    fades or Finish/Stop/Skip/Abort cleanup.
-10. **Hand off:** sequence paths, shot table, verification numbers, render answers, open issues,
+11. **Hand off:** sequence paths, shot table, verification numbers, render answers, open issues,
     and the save state. Nothing is saved unless the user asked (`--save`).
 
 For edits to an existing sequence use the MCP tools directly (inspect first, change only the
@@ -91,6 +99,11 @@ details, verified tool behaviour and gaps: [Sequencer MCP toolsets](references/s
   and restore the previous idle timeline when done; use these only in an explicit UI workflow.
   `create_camera` also adds camera-cut sections and three camera property tracks; reuse them,
   never add duplicates.
+- **Never route a property track through an object pointer.** A float track on an actor binding with the path
+  `CameraComponent.CurrentFocalLength` does not animate the lens: UE 5.8.4 writes the key values over the actor's
+  component pointer and the editor crashes when the sequence closes (isolated in a disposable project). Dotted
+  paths may pass through struct properties only; `Editor.call` refuses the rest. Run crash-prone experiments in a
+  disposable project, never in the user's.
 - **Batch keys.** `Editor.add_float_keys` writes up to 300 keys per ProgrammaticToolset
   script. A failing call fails the script and keeps the keys already written; nothing is
   retried, so read the channels back before deciding. Batching alone saves little while the
@@ -135,6 +148,7 @@ details, verified tool behaviour and gaps: [Sequencer MCP toolsets](references/s
 | --- | --- |
 | `sequence_plan_apply.py` | validate a shot or master plan; with `--execute` build it in the background (`--unthrottle`, `--no-batch`), or with `--allow-editor-ui` in Sequencer |
 | `sequence_inspect.py` | read-only structure report and lint; `--recursive` follows shot sections |
+| `sequence_preview.py` | background viewport captures from each camera's key poses (rough framing, no lens, no spawnables) |
 | `sequence_sample.py` | evaluate frames, record state, check against the plan (UI opt-in) |
 | `sequence_render.py` | PNG frames for a named visual question (UI opt-in) |
 | `test_*.py` | offline tests (`python -m unittest discover -s scripts -p "test_*.py"`) |

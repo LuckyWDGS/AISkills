@@ -36,6 +36,11 @@ INTERPOLATIONS = {"cubic", "linear", "constant", "break", ""}
 DEFAULT_FPS = 30
 LENS_FIELDS = ("focal", "focus", "aperture")
 SEQUENCE_PREFIX = "LS_"
+# Spawnables that exist only in the sequence: actor class, template component, mesh property, outliner folder.
+SPAWNABLE_KINDS = {
+    "skeletal_mesh": ("/Script/Engine.SkeletalMeshActor", "SkeletalMeshComponent0", "skeletalMeshAsset", "Characters"),
+    "static_mesh": ("/Script/Engine.StaticMeshActor", "StaticMeshComponent0", "staticMesh", "Props"),
+}
 
 
 def finding(severity: str, rule: str, message: str, **detail: Any) -> dict[str, Any]:
@@ -117,6 +122,16 @@ def normalize(plan: dict[str, Any]) -> dict[str, Any]:
             anim["end_frame"] = to_frame(anim, fps, "end", "end_frame")
     for key in plan.get("fade", []):
         key["frame"] = to_frame(key, fps, "time", "frame")
+    for spawnable in plan.get("spawnables", []):
+        for key in spawnable.get("keys", []):
+            key["frame"] = to_frame(key, fps, "time", "frame")
+        anim = spawnable.get("animation")
+        if anim:
+            anim["start_frame"] = to_frame(anim, fps, "start", "start_frame") or 0
+            anim["end_frame"] = to_frame(anim, fps, "end", "end_frame")
+    for clip in plan.get("audio", []):
+        clip["start_frame"] = to_frame(clip, fps, "start", "start_frame") or 0
+        clip["end_frame"] = to_frame(clip, fps, "end", "end_frame")
     for sub in plan.get("subsequences", []):
         sub["start_frame"] = to_frame(sub, fps, "start", "start_frame")
         sub["end_frame"] = to_frame(sub, fps, "end", "end_frame")
@@ -201,6 +216,31 @@ def validate(plan: dict[str, Any]) -> list[dict[str, Any]]:
         anim = actor.get("animation")
         if anim and (not str(anim.get("asset", "")).startswith("/Game/") or anim.get("end_frame") is None):
             out.append(finding("error", "animation", f"actor {actor.get('actor')}: animation needs a /Game asset and an end"))
+    seen_ids = set(cameras)
+    for spawnable in plan.get("spawnables", []):
+        sid = spawnable.get("id")
+        if not sid or sid in seen_ids:
+            out.append(finding("error", "spawnable_id", f"spawnables need an id that no camera or other spawnable uses, got {sid!r}"))
+        seen_ids.add(sid)
+        kinds = [kind for kind in SPAWNABLE_KINDS if spawnable.get(kind)]
+        if len(kinds) != 1 or not str(spawnable[kinds[0]]).startswith("/"):
+            out.append(finding("error", "spawnable_mesh", f"spawnable {sid}: give exactly one of {sorted(SPAWNABLE_KINDS)} as an asset path"))
+        frames = [k.get("frame") for k in spawnable.get("keys", [])]
+        if not frames or any(f is None for f in frames) or frames != sorted(set(frames)):
+            out.append(finding("error", "key_order", f"spawnable {sid} needs keys in increasing time (at least one, with a location)"))
+        elif any(len(k.get("location") or []) != 3 for k in spawnable["keys"]):
+            out.append(finding("error", "location", f"spawnable {sid}: every key needs a location of 3 numbers"))
+        anim = spawnable.get("animation")
+        if anim and (kinds != ["skeletal_mesh"] or not str(anim.get("asset", "")).startswith("/") or anim.get("end_frame") is None):
+            out.append(finding("error", "animation", f"spawnable {sid}: animation needs a skeletal_mesh, an asset path and an end"))
+    for clip in plan.get("audio", []):
+        if not str(clip.get("asset", "")).startswith("/"):
+            out.append(finding("error", "audio", "audio entries need a sound asset path"))
+        if clip.get("end_frame") is not None and clip["end_frame"] <= clip["start_frame"]:
+            out.append(finding("error", "audio", f"audio {clip.get('asset')} needs start < end"))
+    if plan.get("spawnables") and plan.get("actors"):
+        out.append(finding("error", "mode_conflict", "spawnables[] are built in the background and actors[] in the Sequencer "
+                           "UI; one plan cannot use both"))
     previous_end = start or 0
     ordered = sorted(subs, key=lambda item: (item.get("start_frame") is None, item.get("start_frame") or 0))
     for sub in ordered:
@@ -266,6 +306,8 @@ def resolve_camera_keys(camera: dict[str, Any], positions: dict[str, list[float]
         target = key.get("look_at")
         if target is not None:
             point = positions.get(target) if isinstance(target, str) else target
+            if callable(point):                      # a spawnable of this plan: where it is at this key's frame
+                point = point(key.get("frame") or 0)
             if point is None:
                 raise KeyError(f"look_at target {target!r} was not found in the level")
             if location is None:
@@ -282,7 +324,34 @@ def resolve_camera_keys(camera: dict[str, Any], positions: dict[str, list[float]
 
 
 def look_at_targets(plan: dict[str, Any]) -> set[str]:
-    return {k["look_at"] for c in plan.get("cameras", []) for k in c.get("keys", []) if isinstance(k.get("look_at"), str)}
+    """Level-actor labels cameras aim at; a spawnable id is resolved from the plan, not from the level."""
+    own = {s.get("id") for s in plan.get("spawnables", [])}
+    return {k["look_at"] for c in plan.get("cameras", []) for k in c.get("keys", [])
+            if isinstance(k.get("look_at"), str) and k["look_at"] not in own}
+
+
+def spawnable_positions(plan: dict[str, Any]) -> dict[str, Any]:
+    """{spawnable id: frame -> aim point}: its keyed location, linearly interpolated, plus aim_height on Z."""
+    def track(spawnable):
+        keys = sorted(spawnable.get("keys", []), key=lambda k: k["frame"])
+        lift = float(spawnable.get("aim_height", 0.0))
+
+        def at(frame):
+            before = [k for k in keys if k["frame"] <= frame]
+            after = [k for k in keys if k["frame"] > frame]
+            if not before or not after:
+                point = (before[-1] if before else after[0])["location"]
+            else:
+                a, b = before[-1], after[0]
+                t = (frame - a["frame"]) / (b["frame"] - a["frame"])
+                point = [a["location"][i] + (b["location"][i] - a["location"][i]) * t for i in range(3)]
+            return [point[0], point[1], point[2] + lift]
+        return at
+    return {s["id"]: track(s) for s in plan.get("spawnables", []) if s.get("keys")}
+
+
+def spawnable_kind(spawnable: dict[str, Any]) -> str:
+    return next(kind for kind in SPAWNABLE_KINDS if spawnable.get(kind))
 
 
 def ray_box_entry(origin: list[float], target: list[float], box_min: list[float], box_max: list[float]) -> float | None:

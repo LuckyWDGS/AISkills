@@ -1,9 +1,12 @@
 """Background build: no timeline, batched keys, static lens, shot tracks, throttle restore, inspector fallbacks."""
 
 import json
+import os
+import tempfile
 import unittest
 from contextlib import contextmanager
-from unittest.mock import MagicMock, Mock
+from pathlib import Path
+from unittest.mock import MagicMock, Mock, patch
 
 import sequence_plan_apply as apply
 from sequencer_tools.editor import CINE_CAMERA, KEYS_PER_SCRIPT, THROTTLE_PROPERTY, Editor, default_object_ref
@@ -147,6 +150,89 @@ class BackgroundBuildTests(unittest.TestCase):
         editor.unthrottled.assert_not_called()
 
 
+CHARACTER_PLAN = {**PLAN,
+                  "cameras": [{"id": "A_Wide", "focal": 24, "keys": [{"time": 0, "location": [-700, 0, 300], "look_at": "Hero", "focus": "auto"},
+                                                                    {"time": 4, "location": [-700, 0, 300], "look_at": "Hero"}]}],
+                  "shots": [{"camera": "A_Wide", "start": 0, "end": 4}],
+                  "spawnables": [{"id": "Hero", "label": "CHAR_SH0010_Hero", "aim_height": 100, "skeletal_mesh": "/Game/Chars/SK_Hero",
+                                  "keys": [{"time": 0, "location": [0, 0, 0]}, {"time": 4, "location": [0, 400, 0]}],
+                                  "animation": {"asset": "/Game/Chars/AS_Walk", "start": 0, "end": 4}},
+                                 {"id": "Crate", "static_mesh": "/Game/Props/SM_Crate", "keys": [{"time": 0, "location": [300, 150, 50]}]}],
+                  "audio": [{"asset": "/Game/Audio/SW_Sting", "start": 0.5, "end": 1.5}, {"asset": "/Game/Audio/SW_Bed", "start": 0}]}
+
+
+class SpawnableAndAudioTests(unittest.TestCase):
+    def editor(self):
+        editor = fake_editor()
+        editor.set_template_asset.side_effect = lambda template, component, prop, asset: f"{asset}.{asset.rsplit('/', 1)[-1]}"
+        editor.add_audio_section.side_effect = lambda track, sound, start, end: {"refPath": f"{track['refPath']}.Audio_{start}"}
+        return editor
+
+    def test_plan_is_valid_and_camera_follows_the_moving_spawnable(self):
+        plan = normalize(CHARACTER_PLAN)
+        self.assertEqual(validate(plan), [])
+        self.assertEqual(background_blockers(plan), [])
+        report = apply.build(plan, self.editor())
+        first, last = report["cameras"]["A_Wide"]["keys"]
+        self.assertEqual(first["aim_point"], [0, 0, 100])               # where Hero is at frame 0, lifted by aim_height
+        self.assertEqual(last["aim_point"], [0, 400, 100])              # ... and at frame 120
+        self.assertAlmostEqual(first["rotation"][1], 0.0, places=3)
+        self.assertGreater(last["rotation"][1], 25)                     # the camera turned to follow
+        self.assertAlmostEqual(report["cameras"]["A_Wide"]["lens"]["focus"], 728.01, places=1)
+
+    def test_spawnables_use_the_right_class_component_folder_and_one_key_batch(self):
+        editor = self.editor()
+        report = apply.build(normalize(CHARACTER_PLAN), editor)
+        classes = [c.args[1] for c in editor.add_spawnable_from_class.call_args_list]
+        self.assertEqual(classes, [CINE_CAMERA, "/Script/Engine.SkeletalMeshActor", "/Script/Engine.StaticMeshActor"])
+        writes = [c.args[1:] for c in editor.set_template_asset.call_args_list]
+        self.assertEqual(writes, [("SkeletalMeshComponent0", "skeletalMeshAsset", "/Game/Chars/SK_Hero"),
+                                  ("StaticMeshComponent0", "staticMesh", "/Game/Props/SM_Crate")])
+        hero, crate = report["spawnables"]["Hero"], report["spawnables"]["Crate"]
+        self.assertEqual((hero["folder"], crate["folder"], hero["tag"], hero["aim_height"]), ("Characters", "Props", "Hero", 100.0))
+        self.assertEqual((hero["animation"]["start_frame"], hero["animation"]["end_frame"]), (0, 120))
+        self.assertNotIn("animation", crate)
+        editor.add_float_keys.assert_called_once()
+        self.assertEqual(len(editor.add_float_keys.call_args.args[0]), (2 + 2 + 1) * 6)
+        calls = [c.args[0] for c in editor.seq.call_args_list]
+        self.assertFalse(set(calls) & UI_TOOLS)
+        self.assertEqual(calls.count("set_section_animation"), 1)
+
+    def test_audio_sections_default_to_the_sequence_end(self):
+        report = apply.build(normalize(CHARACTER_PLAN), self.editor())
+        self.assertEqual([(a["start_frame"], a["end_frame"]) for a in report["audio"]], [(0, 120), (15, 45)])
+
+    def test_bad_spawnables_and_audio_are_found_offline(self):
+        bad = {**PLAN, "spawnables": [{"id": "A_Wide", "skeletal_mesh": "/Game/A", "static_mesh": "/Game/B", "keys": []},
+                                      {"id": "Prop", "static_mesh": "/Game/B", "keys": [{"time": 0, "location": [0, 0, 0]}],
+                                       "animation": {"asset": "/Game/Anim", "end": 1}}],
+               "audio": [{"asset": "Sting", "start": 2, "end": 1}],
+               "actors": [{"actor": "Hero", "keys": [{"time": 0, "offset": [0, 0, 0]}]}]}
+        found = rules(validate(normalize(bad)))
+        self.assertTrue({"spawnable_id", "spawnable_mesh", "key_order", "animation", "audio", "mode_conflict"} <= found, found)
+
+    def test_ui_builder_refuses_spawnables_before_any_write(self):
+        editor = self.editor()
+        with self.assertRaisesRegex(RuntimeError, "background mode"):
+            apply.build(normalize(CHARACTER_PLAN), editor, allow_editor_ui=True)
+        editor.seq.assert_not_called()
+
+
+class PreviewTests(unittest.TestCase):
+    REPORT = {"cameras": {"A": {"keys": [{"frame": 0, "location": [1, 2, 3], "rotation": [-10, 30, 0]},
+                                         {"frame": 30, "location": [4, 5, 6], "rotation": [-10, 40]},
+                                         {"frame": 60, "location": [7, 8, 9], "rotation": [-5, 50, 2]}]},
+                          "B": {"keys": [{"frame": 60, "location": [0, 0, 0]}]}}}
+
+    def test_first_and_last_key_by_default_and_every_key_on_request(self):
+        import sequence_preview as preview
+        rows = preview.poses(self.REPORT, all_keys=False)
+        self.assertEqual([(r["camera"], r["frame"]) for r in rows], [("A", 0), ("A", 60)])     # B has no rotation: skipped
+        self.assertEqual(rows[1]["pose"]["rotation"], {"pitch": -5, "yaw": 50, "roll": 2})
+        self.assertEqual(len(preview.poses(self.REPORT, all_keys=True)), 3)
+        self.assertEqual(preview.poses(self.REPORT, True)[1]["pose"]["rotation"]["roll"], 0.0)
+
+
 class MasterPlanTests(unittest.TestCase):
     MASTER = {"sequence": {"path": "/Game/Cine/SEQ010_Intro/LS_SEQ010_Intro_Master", "fps": 30},
               "subsequences": [{"sequence": "/Game/Cine/SEQ010_Intro/Shots/LS_SEQ010_Intro_SH0010", "start": 0, "end": 4},
@@ -181,11 +267,71 @@ class MasterPlanTests(unittest.TestCase):
 
 
 class EditorHelperTests(unittest.TestCase):
+    def setUp(self):
+        # The throttle marker lives in the client state directory; never touch the user's real one from a test.
+        self.state = tempfile.TemporaryDirectory()
+        self.addCleanup(self.state.cleanup)
+        env = patch.dict(os.environ, {"UE_MCP_CACHE_DIR": self.state.name})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def throttle_editor(self, value):
+        e = self.editor()
+        state = {"value": value}
+        writes = []
+
+        def call(toolset, tool, **args):
+            if tool == "GetSectionPropertyValues":
+                return json.dumps({THROTTLE_PROPERTY: state["value"]})
+            if tool == "SetSectionProperties":
+                state["value"] = json.loads(args["propertiesJson"])[THROTTLE_PROPERTY]
+                writes.append(state["value"])
+                return True
+            raise AssertionError(tool)
+        e.call = call
+        return e, state, writes
+
+    def test_crashed_run_is_recovered_by_the_next_call_even_without_the_flag(self):
+        marker = Path(self.state.name) / "throttle-restore.json"
+        e, state, writes = self.throttle_editor(True)
+        with self.assertRaises(KeyboardInterrupt):                  # simulate a killed run: no restore happens
+            gen = e.unthrottled(True)
+            gen.__enter__()
+            self.assertTrue(marker.is_file())
+            self.assertFalse(state["value"])
+            raise KeyboardInterrupt
+        e2, state2, writes2 = self.throttle_editor(False)           # next process: preference still off on disk
+        with e2.unthrottled(False) as info:
+            self.assertTrue(state2["value"])
+        self.assertEqual((writes2, info.get("recovered"), marker.exists()), ([True], True, False))
+
+    def test_marker_is_dropped_when_the_preference_is_already_back_on(self):
+        marker = Path(self.state.name) / "throttle-restore.json"
+        marker.write_text("{}", encoding="utf-8")
+        e, state, writes = self.throttle_editor(True)
+        with e.unthrottled(False) as info:
+            pass
+        self.assertEqual((writes, marker.exists(), info), ([], False, {"before": True, "changed": False}))
+
     def editor(self):
         e = Editor.__new__(Editor)
         e.calls, e.client, e.project = [], Mock(), "Project"
         e.client.resolve_toolset.return_value = "animation_toolset.toolsets.keyframing.SequencerKeyframingTools"
         return e
+
+    def test_dotted_property_path_is_refused_before_reaching_the_editor(self):
+        e = self.editor()
+        track = {"refPath": "LS:MovieScene_0.Float_0"}
+        with self.assertRaisesRegex(RuntimeError, "corrupts memory"):
+            e.seq("set_property_name_and_path", track=track, display_name="CurrentFocalLength",
+                  property_path="CameraComponent.CurrentFocalLength")
+        e.client.call_resolved_tool.assert_not_called()
+        e.client.call_resolved_tool.return_value = True
+        e.seq("set_property_name_and_path", track=track, display_name="CurrentFocalLength", property_path="CurrentFocalLength")
+        e.set_struct_property_path(track, "ManualFocusDistance", "FocusSettings.ManualFocusDistance")
+        self.assertEqual(e.client.call_resolved_tool.call_count, 2)
+        with self.assertRaises(RuntimeError):                       # the allowance does not outlive the helper
+            e.seq("set_property_name_and_path", track=track, display_name="X", property_path="A.B")
 
     def test_default_object_paths(self):
         self.assertEqual(default_object_ref(CINE_CAMERA), {"refPath": "/Script/CinematicCamera.Default__CineCameraActor"})
@@ -227,7 +373,7 @@ class EditorHelperTests(unittest.TestCase):
                 state["value"] = json.loads(args["propertiesJson"])[THROTTLE_PROPERTY]
                 writes.append(state["value"])
                 return True
-            raise AssertionError(tool)                                      # in particular: never SaveSection
+            raise AssertionError(tool)
         e.call = call
         with self.assertRaises(ValueError):
             with e.unthrottled(True) as info:

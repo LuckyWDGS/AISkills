@@ -32,7 +32,8 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
 from sequencer_tools.plan import (  # noqa: E402
-    background_blockers, frame_rate, look_at_targets, normalize, resolve_camera_keys, static_lens, validate,
+    SPAWNABLE_KINDS, background_blockers, frame_rate, look_at_targets, normalize, resolve_camera_keys, spawnable_kind,
+    spawnable_positions, static_lens, validate,
 )
 
 SCHEMA_VERSION = "sequence_plan_apply/3"
@@ -48,12 +49,14 @@ def build(plan: dict[str, Any], editor: Any, *, replace: bool = False, keep_open
     path = seq_info["path"].split(".")[0]
     rate = frame_rate(seq_info["fps"])
     report: dict[str, Any] = {"sequence": path, "mode": "editor_ui" if allow_editor_ui else "background",
-                              "cameras": {}, "shots": [], "actors": {}, "targets": {}, "subsequences": [],
-                              "fade": None, "saved": False}
+                              "cameras": {}, "shots": [], "actors": {}, "spawnables": {}, "audio": [], "targets": {},
+                              "subsequences": [], "fade": None, "saved": False}
     if editor.call("EditorAppToolset", "IsPIERunning") is not False:
         raise RuntimeError("stop PIE before editing sequences")
     # Check the UI boundary before any asset write (including an optional backup).
     if allow_editor_ui:
+        if plan.get("spawnables"):
+            raise RuntimeError("spawnables[] are built in the background mode; drop --allow-editor-ui for this plan")
         state = editor.sequence_state(allow_editor_ui=True)
         opened = state.get("sequence") or {}
     else:
@@ -89,6 +92,8 @@ def build(plan: dict[str, Any], editor: Any, *, replace: bool = False, keep_open
         positions["pivot"][label] = editor.actor_location(actor)
         positions["bounds"][label] = editor.actor_bounds_center(actor)
         report["targets"][label] = {"pivot": positions["pivot"][label], "bounds": editor.actor_bounds(actor)}
+    for sid, at in spawnable_positions(plan).items():      # cameras may aim at a spawnable of the same plan
+        positions["pivot"][sid] = positions["bounds"][sid] = at
 
     package, name = path.rsplit("/", 1)
     seq = editor.seq("create_level_sequence", package_path=package, asset_name=name)
@@ -105,6 +110,7 @@ def build(plan: dict[str, Any], editor: Any, *, replace: bool = False, keep_open
             report["throttle"] = throttle
             populate_background(plan, editor, seq, positions, report, batch=batch)
             apply_subsequences(plan, editor, seq, report, object_ref)
+    apply_audio(plan, editor, seq, report)
     if save:
         report["saved"] = editor.save_asset(path)
     return report
@@ -149,6 +155,57 @@ def apply_fade(plan: dict[str, Any], editor: Any, seq: dict, report: dict[str, A
     for key in plan["fade"]:
         editor.add_float_key(section, channel, key["frame"], key["value"], key.get("interpolation", "linear"))
     report["fade"] = {"channel": channel, "keys": len(plan["fade"])}
+
+
+def apply_audio(plan: dict[str, Any], editor: Any, seq: dict, report: dict[str, Any]) -> None:
+    """Sound sections on one audio track of the sequence (explicit-sequence tools; no timeline needed)."""
+    from sequencer_tools.editor import TRACK, short
+
+    clips = sorted(plan.get("audio", []), key=lambda c: c["start_frame"])
+    if not clips:
+        return
+    track = editor.seq("add_track_to_sequence", sequence=seq, track_type={"refPath": TRACK["audio"]})
+    for clip in clips:
+        end = clip["end_frame"] if clip["end_frame"] is not None else plan["sequence"]["end_frame"]
+        section = editor.add_audio_section(track, clip["asset"], clip["start_frame"], end)
+        report["audio"].append({"asset": clip["asset"], "start_frame": clip["start_frame"], "end_frame": end,
+                                "section": short(section)})
+
+
+def apply_spawnables(plan: dict[str, Any], editor: Any, seq: dict, report: dict[str, Any], rows: list[list[Any]],
+                     claimed: set[str]) -> None:
+    """Characters and props that exist only in the sequence: mesh on the template, transform keys, animation section."""
+    from sequencer_tools.editor import TRACK, short
+
+    folders: dict[str, Any] = {}
+    for spawnable in plan.get("spawnables", []):
+        kind = spawnable_kind(spawnable)
+        actor_class, component, mesh_property, folder_name = SPAWNABLE_KINDS[kind]
+        binding = editor.add_spawnable_from_class(seq, actor_class)
+        editor.seq("set_binding_name", binding=binding, name=spawnable.get("label") or spawnable["id"])
+        editor.seq("tag_binding", binding=binding, tag_name=spawnable["id"])
+        if folder_name not in folders:
+            folders[folder_name] = editor.seq("add_root_folder", sequence=seq, name=folder_name)
+        editor.seq("add_binding_to_folder", folder=folders[folder_name], binding=binding)
+        template = editor.spawnable_template(seq, actor_class, claimed)
+        info = {"binding": binding["bindingId"], "tag": spawnable["id"], "kind": kind, "template": short(template),
+                "mesh": editor.set_template_asset(template, component, mesh_property, spawnable[kind]),
+                "folder": folder_name, "aim_height": float(spawnable.get("aim_height", 0.0)), "keys": []}
+        section = editor.transform_section(binding)
+        interpolation = spawnable.get("interpolation", "linear")
+        for key in spawnable["keys"]:
+            rotation = key.get("rotation") or [0.0, 0.0, 0.0]
+            rows += editor.transform_rows(section, key["frame"], key["location"], rotation, interpolation)
+            info["keys"].append({"frame": key["frame"], "location": key["location"], "rotation": rotation})
+        anim = spawnable.get("animation")
+        if anim:
+            track = editor.seq("add_track_to_binding", binding=binding, track_type={"refPath": TRACK["skeletal"]})
+            anim_section = editor.seq("add_section", track=track)
+            editor.seq("set_section_animation", section=anim_section, anim_sequence_path=anim["asset"])
+            editor.seq("set_section_range", section=anim_section, start_frame=anim["start_frame"], end_frame=anim["end_frame"])
+            info["animation"] = {"asset": anim["asset"], "section": short(anim_section),
+                                 "start_frame": anim["start_frame"], "end_frame": anim["end_frame"]}
+        report["spawnables"][spawnable["id"]] = info
 
 
 def apply_subsequences(plan: dict[str, Any], editor: Any, seq: dict, report: dict[str, Any], object_ref: Any) -> None:
@@ -196,6 +253,7 @@ def populate_background(plan: dict[str, Any], editor: Any, seq: dict, positions:
             info["lens"] = editor.set_template_lens(template, **lens)
         cameras[camera["id"]] = binding
         report["cameras"][camera["id"]] = info
+    apply_spawnables(plan, editor, seq, report, rows, claimed)
     report["keys"] = editor.add_float_keys(rows, batch=batch)
     if cameras:
         report["folder"] = CAMERA_FOLDER
@@ -271,8 +329,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--keep-open", action="store_true", help="Leave the sequence open in Sequencer")
     parser.add_argument("--allow-editor-ui", action="store_true", help="Use the Sequencer UI builder (actors, animated lens); only when the user asked for that UI workflow")
     parser.add_argument("--unthrottle", action="store_true",
-                        help="Background build only: turn the editor's 'Use Less CPU when in Background' preference off in memory "
-                             "for this build and restore it afterwards (about 14x faster calls; only with the user's consent)")
+                        help="Background build only: turn the editor's 'Use Less CPU when in Background' preference off for this "
+                             "build and back on afterwards (about 14x faster calls). It is written to the user's global editor "
+                             "settings at once, so use it only with the user's consent; an interrupted run is undone by the next run")
     parser.add_argument("--no-batch", action="store_true", help="Write keys one call at a time instead of in ProgrammaticToolset scripts")
     parser.add_argument("--backup-path", help="Unused /Game/... path for a saved backup when replacing an asset")
     parser.add_argument("--save", action="store_true", help="Save the sequence asset (only when the user asked)")
@@ -309,7 +368,7 @@ def main(argv: list[str] | None = None) -> int:
             throttle = report["result"].get("throttle") or {}
             if throttle.get("before") is True and not throttle.get("changed"):
                 report["hint"] = ("The editor throttles itself in the background (about 0.33 s per tool call). "
-                                  "With the user's consent, --unthrottle turns that off in memory for the build.")
+                                  "With the user's consent, --unthrottle turns that off for the build and back on afterwards.")
         except Exception as exc:
             report["error"] = str(exc)
             report["target_sequence"] = plan["sequence"]["path"]

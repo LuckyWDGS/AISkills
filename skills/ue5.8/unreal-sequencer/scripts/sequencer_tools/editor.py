@@ -41,6 +41,7 @@ TRACK = {
     "float": "/Script/MovieSceneTracks.MovieSceneFloatTrack",
     "event": "/Script/MovieSceneTracks.MovieSceneEventTrack",
     "shot": "/Script/MovieSceneTracks.MovieSceneCinematicShotTrack",
+    "audio": "/Script/MovieSceneTracks.MovieSceneAudioTrack",
 }
 CINE_CAMERA = "/Script/CinematicCamera.CineCameraActor"
 PERFORMANCE_SECTION = {"containerName": "Editor", "categoryName": "General", "sectionName": "EditorPerformanceSettings"}
@@ -110,6 +111,13 @@ class Editor:
     def call(self, toolset: str, tool: str, **args: Any) -> Any:
         if toolset == SEQ_TOOLS and "binding" in args:
             valid_binding(args["binding"])
+        if tool == "set_property_name_and_path" and "." in str(args.get("property_path", ""))                 and not getattr(self, "_struct_path_ok", False):
+            # UE 5.8.4 stops resolving a path at an object/component pointer and treats that pointer as the
+            # animated value: "CameraComponent.CurrentFocalLength" on an actor binding overwrote the actor's
+            # CameraComponent pointer with key values and crashed the editor when the sequence closed.
+            raise RuntimeError("Refusing a dotted property path: a segment that is an object or component pointer corrupts "
+                               "memory in UE 5.8.4. Put the track on the binding that owns the property; for a path through "
+                               "struct properties only, use Editor.set_struct_property_path.")
         try:
             result = unwrap_result(self.client.call_resolved_tool(toolset, tool, args))
         except Exception as exc:
@@ -146,6 +154,18 @@ class Editor:
             raise
         return record["result"]
 
+    def set_struct_property_path(self, track: dict[str, str], property_name: str, property_path: str) -> Any:
+        """A dotted path whose every segment before the last is a struct property, e.g. FocusSettings.ManualFocusDistance.
+
+        The caller vouches for that: check each segment's type on the bound object's class first. A segment that
+        is an object or component pointer makes the track write key values over that pointer.
+        """
+        self._struct_path_ok = True
+        try:
+            return self.seq("set_property_name_and_path", track=track, display_name=property_name, property_path=property_path)
+        finally:
+            self._struct_path_ok = False
+
     def script(self, code: str) -> Any:
         """One ProgrammaticToolset round trip. A failing call fails the script and keeps the writes before it."""
         record: dict[str, Any] = {"tool": "ProgrammaticToolset.execute_tool_script", "chars": len(code)}
@@ -174,14 +194,32 @@ class Editor:
         if ok is not True or self.background_throttle() is not value:
             raise RuntimeError(f"{THROTTLE_PROPERTY} readback is not {value}; check Editor Preferences > Performance")
 
+    @staticmethod
+    def _throttle_marker():
+        from ue_mcp.paths import default_state_dir
+        return default_state_dir() / "throttle-restore.json"
+
     @contextmanager
     def unthrottled(self, enabled: bool):
-        """Turn the background throttle off in memory for the block and restore it; never calls SaveSection.
+        """Turn the background throttle off for the block and turn it back on afterwards.
 
-        This changes a user preference for the duration, so callers pass enabled=True only on the user's request.
+        SetSectionProperties writes the user's global EditorSettings.ini at once (measured on UE 5.8.4; no
+        SaveSection involved), so this changes a preference shared by every project of that engine version.
+        Callers pass enabled=True only on the user's request. A marker file is written before the change and
+        removed after the restore; when an editor crash or a killed run leaves the marker behind, the next call
+        (with or without enabled) turns the preference back on first and reports it as "recovered".
         """
+        marker = self._throttle_marker()
         info: dict[str, Any] = {"before": self.background_throttle(), "changed": False}
+        if marker.is_file() and info["before"] is False:
+            self._set_throttle(True)                  # an earlier run never restored the user's preference
+            marker.unlink()
+            info.update(before=True, recovered=True)
+        elif marker.is_file():
+            marker.unlink()                           # already back on (the user or another run restored it)
         if enabled and info["before"] is True:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text(json.dumps({"property": THROTTLE_PROPERTY, "restore_to": True}), encoding="utf-8")
             self._set_throttle(False)
             info["changed"] = True
         try:
@@ -189,6 +227,7 @@ class Editor:
         finally:
             if info["changed"]:
                 self._set_throttle(True)
+                marker.unlink(missing_ok=True)
                 info["restored"] = True
 
     # -- level -------------------------------------------------------------------------
@@ -244,7 +283,7 @@ class Editor:
                                "use explicit-sequence MCP edits or a verified public background API. "
                                "--allow-editor-ui is only for an explicitly requested UI workflow.")
         root = self.seq("get_current_sequence")
-        if not root:
+        if not root or root == "None":           # the live tool answers the string "None" when nothing is open
             return {"sequence": None}
         focused = self.seq("get_focused_sequence")
         if focused and focused != root:
@@ -423,6 +462,34 @@ class Editor:
             pitch, yaw, roll = (list(rotation) + [0.0])[:3]
             for channel, value in (("Rotation.Y", pitch), ("Rotation.Z", yaw), ("Rotation.X", roll)):
                 self.add_float_key(section, channel, frame, value, interpolation)
+
+    def set_template_asset(self, template: dict[str, str], component: str, property_name: str, asset_path: str) -> str:
+        """Point a spawnable template's component at an asset (a mesh) through ObjectTools, and read it back."""
+        target = {"refPath": f"{template['refPath']}.{component}"}
+        asset = object_ref(asset_path.split(".")[0])
+        if self.call("ObjectTools", "set_properties", instance=target, values=json.dumps({property_name: asset})) is not True:
+            raise RuntimeError(f"Could not set {property_name} on {short(target)}")
+        actual = decoded(self.call("ObjectTools", "get_properties", instance=target, properties=[property_name]))
+        got = actual.get(property_name) if isinstance(actual, dict) else None
+        got = got.get("refPath") if isinstance(got, dict) else got
+        if not isinstance(got, str) or got.split(".")[0] != asset["refPath"].split(".")[0]:
+            raise RuntimeError(f"{property_name} readback is {got!r}, expected {asset['refPath']}")
+        return got
+
+    def add_audio_section(self, track: dict[str, str], sound_path: str, start_frame: int, end_frame: int | None) -> dict[str, str]:
+        """An audio section playing sound_path; the asset reference is written through ObjectTools and read back."""
+        section = self.seq("add_section", track=track)
+        sound = object_ref(sound_path.split(".")[0])
+        if self.call("ObjectTools", "set_properties", instance=section, values=json.dumps({"sound": sound})) is not True:
+            raise RuntimeError(f"Could not set the sound of {short(section)}")
+        actual = decoded(self.call("ObjectTools", "get_properties", instance=section, properties=["sound"]))
+        got = actual.get("sound") if isinstance(actual, dict) else None
+        got = got.get("refPath") if isinstance(got, dict) else got
+        if not isinstance(got, str) or got.split(".")[0] != sound["refPath"].split(".")[0]:
+            raise RuntimeError(f"Sound readback is {got!r}, expected {sound['refPath']}")
+        if end_frame is not None:
+            self.seq("set_section_range", section=section, start_frame=int(start_frame), end_frame=int(end_frame))
+        return section
 
     @staticmethod
     def transform_rows(section: dict[str, str], frame: int, location: list[float] | None,
