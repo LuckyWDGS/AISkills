@@ -1,33 +1,40 @@
-# 异境、治愈与奇观参考库
+# AI视频参考库
 
-快照：2026-11-08，America/Los_Angeles。案例用于分析与原创试验。标题均为短摘录，数据与链接随时间变化；今天收入库不代表今天发布。
+最新抖音批次观察日：**2026-11-17 UTC**（项目当地11/16）。累计2742个唯一作品索引，B47/C2695；旧27个B站历史对象不变，本轮没有扩展其他平台。全库2769不能作为抖音分母。
 
-当前有 **283个唯一作品条目**：B级24、C级259，A级0。B级包含历史单点/稀疏采样；其中6条完成每秒4帧全程接触表逐页检查，详情见[六条重点拆片](seed-studies.md)。没有完整有声观看；不把283条写成看完283条。
+当前完整日期滚窗有**近30日156条、近7日11条（已含在156内）**，覆盖52个规范主页、53个显示名；另1近期作品主页未建立。作品窗10/19–11/17，页面时区未知。131条成片参考、4条教程/工具主张、1条其他系列、15条来源未核跨媒介视频、2条图文、3条来源未核房车视频，不能全称AI成片竞品。近月B32/C124，其中27部全程4fps。旧快照按同一窗口原有137/2，本批补19/9；不表示156条今天都重读。
 
-37个已记录作者显示名并不等于已核独立作者数，另有20个作品作者归属未充分建立。四位主要显示名的记录数：𝘼𝙞𝙨𝙢𝙧 75、非梦59、云端避风港-Dream Shelter36、AI.814 21。云端别名历史记录保留，不因名字相似自动并号。
+全抖音库35部全程4fps（246页/11200张），另11部历史稀疏/单点，以及本批1个图文动态载体10张/1页（不进`--dense`），直接听审0。219条来源未核邻近伴听、88条游戏解说、117条跨媒介图文、424条跨媒介视频、19条来源未核房车视频、141条作者系列卡片单列；1244条为成片参考层，仍含未看动态的元数据。全库68个规范主页，作品、近月、实看和制作来源是不同分母。
 
-| 要回答的问题 | 读取入口 |
+| 要回答的问题 | 入口 |
 | --- | --- |
-| 六个用户种子实际发生什么、镜头怎样接、有什么适配限制 | [重点拆片](seed-studies.md) |
-| 作者还能反复做什么、其他作品与普通计数对照 | [作者系列](authors.md) |
-| 从庇护所发散到照料任务、尺度、物件操作、异境交通与停留 | [母题与案例](families.md) |
-| 原作实际用了哪些标签，如何避免把频次当流量公式 | [原始标签观察](tags.md) |
-| 查具体ID、全部来源与历次观察 | [可检索数据](cases.json)和[搜索脚本](../../scripts/search_cases.py) |
+| 景色还是房屋热饭、怀旧日常，如何确定治愈方向 | [本批治愈比较](healing-studies-20261116.md)、[336观测及统计](healing-statistics-20261116.json) |
+| 最新同ID互动复测、房车普通动态、热点探针与登录缺口 | [滚动复核](rolling-review-20261114.md)、[统计与来源](rolling-statistics-20261114.json) |
+| 本轮五种子、雨窗同日对照、夜林/微恐/梦核与热点语境 | [最新实片研究](evolution-studies.md)、[九主页扩展](evolution-authors.md)、[统计与来源](evolution-statistics.json) |
+| 本轮近月话题、角色故事、标签、动态对照与重选方向 | [近月方向研究](month-topic-studies.md) |
+| 怎样核当天热点与低播放、何时改方向 | [热点与作品表现复核](../trend-and-performance-review.md) |
+| 官方课程实际读到什么、怎样转成检查项 | [课程实读与迁移](../official-course-learning.md) |
+| 上一批1508索引、实时榜与类目周榜 | [增长研究历史快照](growth-studies.md)，分母与范围保留原批次 |
+| 新七种子与普通对照、商业区间和结尾 | [第二轮八片拆解](wave2-studies.md)、[第二轮作者](wave2-authors.md) |
+| 原六条种子与历史纠正 | [第一轮六条拆片](seed-studies.md) |
+| 历史母题与作者系列 | [第一轮作者](authors.md)、[母题](families.md)；不是今日趋势 |
+| 作品和主页双分母的原作标签 | [分批标签观察](tags.md) |
+| 全部来源、观测、实看页和当前批次 | [结构化数据](cases.json)、[检索脚本](../../scripts/search_cases.py) |
 
 ```powershell
-python -X utf8 scripts/search_cases.py --summary
-python -X utf8 scripts/search_cases.py --author 非梦 --limit 8
-python -X utf8 scripts/search_cases.py --family 天象照料
-python -X utf8 scripts/search_cases.py --tag 地铁
-python -X utf8 scripts/search_cases.py --id 7697951559430278454 --json
+python -X utf8 scripts/search_cases.py --platform douyin --summary
+python -X utf8 scripts/search_cases.py --platform douyin --as-of 2026-11-17 --freshness within_7_calendar_days --json --limit 0
+python -X utf8 scripts/search_cases.py --platform douyin --as-of 2026-11-17 --freshness within_30_calendar_days_outside_7 --json --limit 0
+python -X utf8 scripts/search_cases.py --platform douyin --author 拉k兔 --limit 8
+python -X utf8 scripts/search_cases.py --platform douyin --tag 人类有自己的毛茸茸宇宙 --summary
+python -X utf8 scripts/search_cases.py --platform douyin --dense --role ordinary_control
+python -X utf8 scripts/search_cases.py --platform douyin --dense --format single_room --task stay
+python -X utf8 scripts/search_cases.py --platform douyin --layer cross_medium --summary
+python -X utf8 scripts/search_cases.py --platform douyin --id 7705436920582507826 --json
 ```
 
-从Skill目录运行；默认只打印少量匹配，`--limit 0`会打印全部。研究分类是编者标注；`actual_hashtags`才是实际采到的作者标签，null表示没采到，不能按无标签解释。每条新证据保留观察日期、方法和范围，不倒写历史C级为早就看过。
+从Skill目录运行。近月完整集合取上述两个互斥时效查询结果，按platform/work_id做并集；本批为11＋145＝156作品，作者数需去重后另算。近7日属于近30日，不能再把11加到156上。`--limit 0`打印全部，`--summary-limit 0`展开全部作者/标签。`--as-of`只按完整年月日重新分窗，不联网、不推测年份或相对日期，也不刷新指标。历史61、日期未核23、未知2502均不进入本批当前市场结论。
 
-## 证据与缺口
+`--dense`只取全程4fps实看；B还包含稀疏采样。`--role ordinary_control`只找明确登记角色，当前4条；比较候选和同作者作品不能自动升级为同龄同曝光控制实验。`--format/--task`只检索已经建立的分类，未标不等于没有。标题层分类不替代原作标签和动态事实。标签未知用null，已核无标签才用[]；主页粘连`#`候选不参与原标签统计。
 
-全程4fps是每秒3–5帧要求下的时间采样，关键疑点另回原帧率；不是查看原片所有24/30/60fps帧，更不是直接听审。案例库没有经过完整视听的A级样本，也没有竞品后台曝光、留存、付费合作和投流分母，不能解释播放差异的因果。
-
-日期分组：{"within_30_days_by_display_date": 12, "historical_by_display_date": 8, "within_7_days_by_display_date": 4, "unknown": 227, "year_or_date_unverified": 23, "within_7_days_by_relative_date": 6, "within_30_days_by_relative_date": 3}。这是按快照日与页面日期的内部研究分组；页面时区未知不自行换算，月日缺年保留未核。历史、日期不明和商业内容不并称当前自然热点。
-
-下一轮扩样优先补会改变判断的缺口：同作者同母题的普通作品动态、可核近期作品、声音直接听审及结果/结尾，不以凑新的数量为目标。完整竞品媒体、签名资源地址、私有文件路径和后台数据不在此库。
+这是可溯源的分层便利样本，不是全平台概率样本、当下爆款榜或算法规律。完整竞品媒体、签名资源与私人账号数据留本地。跨批重看不增加唯一作品数。

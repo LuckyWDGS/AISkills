@@ -1,6 +1,6 @@
 ---
 name: douyin-ai-creator-lab
-description: Research Douyin and Bilibili AI-video works, authors' series, reference cases and tags; separate evidence from advertising; turn findings into original directions and pilot briefs; run authorized Muse generation, editing, voice-over repair and aspect-ratio adaptation; review real footage. Use for 抖音/B站AI方向、对标拆片、作者深挖、案例库、逐帧拆片、庇护所/梦核/奇观动作/异境列车研究、选题与封面、Muse制作与剪辑、竖改横、验片复盘. Not for writing or repairing the video prompt text itself (use ai-video-prompt-director) or for publishing (douyin-ai-publisher / bilibili-video-publisher / youtube-video-publisher).
+description: Research Douyin and Bilibili AI-video works, authors' series, reference cases and tags; separate evidence from advertising; turn findings into original directions and pilot briefs; run authorized Muse generation, editing, voice-over repair and aspect-ratio adaptation; review real footage. Use for 抖音/B站AI方向、对标拆片、作者深挖、案例库、逐帧拆片、热点复核、低播放诊断、方向调整、庇护所/梦核/奇观动作/异境列车研究、选题与封面、Muse制作与剪辑、竖改横、验片复盘. Not for writing or repairing the video prompt text itself (use ai-video-prompt-director) or for publishing (douyin-ai-publisher / bilibili-video-publisher / youtube-video-publisher).
 ---
 
 # 抖音与B站AI创作实验室
@@ -18,13 +18,17 @@ description: Research Douyin and Bilibili AI-video works, authors' series, refer
 
 | 用户想做什么 | 读取 / 运行 | 交付 |
 |---|---|---|
+| 景色、暖屋热饭、怀旧日常之间重选治愈方向 | [治愈方向比较](references/case-library/healing-studies-20261116.md) | 观看用途、近期普通对照、制作成本与一个首试；历史快照须重核 |
 | 对标、主页、相似作者、广告筛除、跨平台比较、为什么高赞 | [案例研究](references/case-study-method.md)；音效/BGM按其声音字段；要求不打扰时按后台研究方式 | 可见证据 → 可能机制 → 反例/未知 → 原创试法 → 观察指标 |
 | 给了喜欢的作品，要更多样本或深挖作者 | [作者系列与原创转译](references/author-series-and-transfer.md)；先查[案例库](references/case-library/index.md)，再补会改变判断的新样本 | 作者卡、对照、发散方向；不只解释用户给的几条 |
-| 按作者/方向/标签/证据找已有案例 | `python -X utf8 scripts/search_cases.py --summary`，按需加`--author/--family/--tag/--grade/--query/--id` | 命中列表；快照不代表当前热度 |
+| 雨窗小窝、夜林、微恐列车/商场的体验区别与同号对照 | [实片比较](references/case-library/evolution-studies.md)、[作者扩展](references/case-library/evolution-authors.md) | 体验转折、空间可使用性、相反评论与制作来源边界 |
+| 按作者/方向/标签/证据找已有案例 | `python -X utf8 scripts/search_cases.py --summary`，按需加`--author/--family/--tag/--grade/--query/--id`；密审、普通对照及分层筛选见[案例库](references/case-library/index.md) | 命中列表；快照不代表当前热度 |
 | 批量拆片、并行研究、维护案例库、沉淀方法 | [研究执行与证据复核](references/research-execution-and-review.md) | 时间轴记录、实看范围、可重算的汇总 |
 | 作品时长、镜头约数、每房节奏 | [时长与镜头核查](references/duration-and-shot-analysis.md) | 作者—作品—时长—镜数表＋对自己方案的影响 |
 | 每秒3–5帧、逐帧拆解、关键切点复核 | [密采样方法](references/duration-and-shot-analysis.md#每秒35帧的密采样)，默认4fps并逐页实看 | 产表与实看记录分别登记 |
 | 原作标签、标题机制、准备接发布 | [标签与发布交接](references/tags-and-release-handoff.md) | 实际标签 / 研究分类 / 建议标签 / 当天热点分列 |
+| 抖音低播放、创作当天热点复核、千条样本或方向调整 | [热点与作品表现复核](references/trend-and-performance-review.md) | 真实权限/口径、近期对照、可执行试验与转向判据 |
+| 学习抖音官方课程、把经验转成创作检查 | [课程实读与迁移](references/official-course-learning.md) | 历史方法/近月市场、官方说明/讲师经验/迁移假设分开 |
 | 资料够不够、题材评分、封面比较 | [选题与封面评审](references/topic-selection-and-covers.md) | 公开权重的评分、实际生成并看过的封面 |
 | 不知方向、首片、小样包、实片复盘 | [小样与反馈](references/pilot-and-feedback.md) ＋ [制作交接](references/production-handoff.md) | `pilot_brief`；或review四栏与下一条只改什么 |
 | 实际生图 | 当前可用的图像Skill（已装image-generation-director/cm-imagegen时沿用用户路由偏好） | 真实图片；工具不可用时交制作简报并说明图未完成 |
