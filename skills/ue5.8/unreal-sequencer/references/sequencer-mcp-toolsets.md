@@ -137,6 +137,20 @@ restore previous idle root sequence/frame/speed/loop (or close our own new tab)
   A Blueprint class default object (`/Game/X/BP.Default__BP_C`) follows the same rule but was
   not run live.
 - **Opened and closed safely:** background spawnables (camera and `SkeletalMeshActor` from class default objects), with template edits, cuts, animation, audio and event sections, were opened in Sequencer, evaluated, closed, reopened, closed and deleted in a disposable project without a crash. Evaluated values matched: camera transform at three frames, static lens (focal 50, f/4, manual focus 500), character mesh and keyed transform.
+- **End-to-end run (2026-11-26, disposable project, no crash):** two background shots (two cameras, a
+  character, a prop and audio each) and a master with two shot sections, fade and audio; the
+  recursive inspector passed and the sampler passed all 11 checks on a shot. The same shot plan took
+  7.4 s with `--unthrottle` and 47.3 s without. The preference went on -> off -> on and the ini
+  and the marker file were checked afterwards.
+- **UI builder, run live:** `--allow-editor-ui` with `create_camera`, a focal-length animation
+  (24 -> 50 mm, 37 mm sampled at the midpoint) and a possessed level actor keyed by offset built in
+  78 calls; the sampler passed 6 checks and the actor was back at its original location after the
+  session closed. Afterwards the editor did not exit on a normal close request within 60 s; the
+  cause was not examined (an untitled level and a possible save prompt). Expect to check the level's
+  dirty state after a UI build that possesses level actors.
+- **Sampling a master samples nothing inside its shots.** `sequence_sample.py` reads the bindings of
+  the sequence it is given; a master's cameras and actors live in the shot sequences. It prints the
+  shot sequences and lists them under `coverage.not_verified`; sample each one.
 - **Character as a spawnable:** `add_spawnable_from_instance` with `/Script/Engine.Default__SkeletalMeshActor`, `skeletalMeshAsset` written on the template's `SkeletalMeshComponent0` through `ObjectTools`, then a `MovieSceneSkeletalAnimationTrack` section with `set_section_animation`. On evaluation the actor spawned with the mesh, followed its transform keys and switched to `AnimationCustomMode`; the pose itself was not inspected.
 - **Audio:** `add_track_to_sequence` with `/Script/MovieSceneTracks.MovieSceneAudioTrack`, `add_section`, and the section's `sound` property through `ObjectTools`, read back. An event trigger section can be created, but no tool binds its event to a function.
 - `set_evaluation_type(sequence, "frame_locked")` returned true and `get_evaluation_type` still read `WITH_SUB_FRAMES`; do not rely on that setter without reading back.

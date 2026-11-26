@@ -80,6 +80,8 @@ sequence asset does not start with `LS_`.
   intermediate frames as relevant; matching key endpoints alone cannot detect
   cubic overshoot. Cut labels come from structure, not runtime active-camera
   observation. Report actual coverage; no checks means collected, not passed.
+- **Sample the shots, not the master.** The sampler reads the bindings of the sequence it is given;
+  a master only plays the shots, so its sample is empty and names the shot sequences to sample.
 - **Background builds** are verified by structure and readback (bindings, key counts, cut
   bindings, template lens values, shot sections). That is not an evaluated frame: say which
   of the two you have.

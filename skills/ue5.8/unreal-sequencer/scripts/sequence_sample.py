@@ -196,6 +196,12 @@ def sample_session(editor: Any, sequence: str, frames: list[int], cuts: list[dic
     return samples, sight
 
 
+def shot_sequences(dump: dict[str, Any]) -> list[str]:
+    """Sequences a master's shot sections play. Their bindings are not sampled from the master: sample each one."""
+    from sequencer_tools.inspect import shot_sections
+    return [s["sub_sequence"].split(".")[0] for s in shot_sections(dump) if s.get("sub_sequence")]
+
+
 def verification(checks: list[dict]) -> dict:
     return {"status": ("passed" if all(c["ok"] for c in checks) else "failed") if checks else "collected",
             "checks_performed": len(checks), "passed": all(c["ok"] for c in checks) if checks else None}
@@ -240,21 +246,26 @@ def main(argv: list[str] | None = None) -> int:
         editor.close()
     attach_camera_state(samples, dump)
     checks = (check_keys(samples, planned) if planned else []) + sight
+    shots = shot_sequences(dump)
     readable = {str(f): {"camera_cut": names.get(r["camera_cut"] or "", r["camera_cut"]),
                          "bindings": {names.get(i, i): st for i, st in r["bindings"].items()}}
                 for f, r in sorted(samples.items())}
     report = {"tool": "sequence_sample", "schema_version": SCHEMA_VERSION, "sequence": dump["sequence"],
-              "frames": sorted(frames), "samples": readable,
+              "frames": sorted(frames), "samples": readable, "shot_sequences": shots,
               "checks": checks, **verification(checks),
               "coverage": {"checked_fields": sorted({p for c in checks for p in c.get("checked", [])}),
                            "not_verified": ["runtime active camera selection (cut names are structural)", "fade output",
-                                            "skeletal animation playback", "event execution", "gameplay exit/skip state"]}}
+                                            "skeletal animation playback", "event execution", "gameplay exit/skip state"]
+                           + ([f"bindings inside the {len(shots)} shot sub-sequence(s): sample each shot sequence"] if shots else [])}}
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "samples.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     for frame, row in readable.items():
         print(frame, "cut:", row["camera_cut"], {n: _brief(st) for n, st in row["bindings"].items() if _brief(st)})
     for check in checks:
         print("PASS" if check["ok"] else "FAIL", check.get("check", "key"), check["camera"], check["frame"], check["diff"])
+    if shots:
+        print(f"NOTE this sequence plays {len(shots)} shot sub-sequence(s); their cameras and actors are not sampled from "
+              "here. Sample each one: " + ", ".join(shots))
     return 1 if report["passed"] is False else 0
 
 

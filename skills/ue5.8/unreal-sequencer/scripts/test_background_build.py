@@ -455,6 +455,12 @@ def shot_dump(shots, playback=(0, 240)):
 
 
 class InspectorTests(unittest.TestCase):
+    def test_sampler_names_the_shot_sequences_it_does_not_enter(self):
+        from sequence_sample import shot_sequences
+        dump = shot_dump([(0, 120, "/Game/Cine/LS_A.LS_A"), (120, 240, None), (240, 300, "/Game/Cine/LS_B.LS_B")])
+        self.assertEqual(shot_sequences(dump), ["/Game/Cine/LS_A", "/Game/Cine/LS_B"])
+        self.assertEqual(shot_sequences({**dump, "tracks": []}), [])
+
     def test_master_summary_lists_its_shots(self):
         dump = shot_dump([(0, 120, "/Game/Cine/LS_A.LS_A"), (120, 240, "/Game/Cine/LS_B.LS_B")])
         self.assertEqual(lint(dump), [])

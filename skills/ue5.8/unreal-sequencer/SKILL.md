@@ -60,7 +60,8 @@ is only for a UI workflow the user asked for, never an automatic fallback. Run
    a user-selected replacement session. Playing or nested sessions refuse evaluation.
    Empty checks are `collected`, not passed. Quote measured values and coverage gaps.
    It reads background-built cameras (lens from the spawned actor's component), checks
-   spawnable keys and traces line of sight to a spawnable target. Until it has run, a
+   spawnable keys and traces line of sight to a spawnable target. Sample each shot sequence:
+   given a master it does not enter the shots and says so. Until it has run, a
    background build is verified by structure and readback only; say so.
 9. **Answer visual questions with renders**, never behaviour:
    for an explicitly requested capture UI workflow,
