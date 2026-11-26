@@ -2,6 +2,10 @@
 
 Run `python scripts/cm_image_gen.py --help` or `<command> --help` from this skill directory.
 
+For locally composed GIF loops use the separate `python scripts/cm_animate.py --scene PATH --out PATH.gif [--preview PATH.png] [--encoder auto|ffmpeg|pillow] [--ffmpeg PATH]`. It consumes local PNG layers and makes no API requests. Its scene JSON and validation are documented in [local-animation.md](local-animation.md); the native GIF request flags below belong to `cm_image_gen.py`.
+
+The skill's default GIF workflow is native first, automatic local composition after an explicit capability rejection; see [gif-routing.md](gif-routing.md). `python scripts/cm_gif_route.py --job-file PATH [--native-only]` classifies an existing native CLI ledger offline and emits `action=use_native_output|local_composition|recover|stop`. The helper only decides the next step; the skill then generates any needed PNG assets and runs local animation. The low-level `generate`/`edit` commands remain single-format API calls.
+
 - `generate --prompt TEXT | --prompt-file PATH`: create an image.
 - `edit --image PATH [--image PATH] --prompt TEXT | --prompt-file PATH`: edit or generate with references.
 - `recover [--job-file PATH] [--out-dir DIR] [--no-poll]`: inspect or resume a job ledger instead of resubmitting; see [Job ledger and recovery](#job-ledger-and-recovery).
