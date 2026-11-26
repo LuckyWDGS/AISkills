@@ -13,7 +13,7 @@ INVALID = {"bindingId": "00000000-0000-0000-0000-000000000000", "sequence": "Non
 
 
 class BackgroundBindingTests(unittest.TestCase):
-    def editor(self, native=BINDING, inventories=None, focused=None):
+    def editor(self, native=BINDING, inventories=None, focused=None, instance=BINDING):
         e = Editor.__new__(Editor)
         e.calls = []
         e.python = Mock(return_value={"binding": BINDING})
@@ -27,6 +27,11 @@ class BackgroundBindingTests(unittest.TestCase):
                 if isinstance(native, Exception):
                     raise native
                 return native
+            if tool == "add_spawnable_from_instance":
+                self.assertEqual(args["obj"], {"refPath": "/Script/Engine.Default__CameraActor"})
+                if isinstance(instance, Exception):
+                    raise instance
+                return instance
             raise AssertionError(tool)
         e.seq = Mock(side_effect=seq)
         return e
@@ -50,13 +55,31 @@ class BackgroundBindingTests(unittest.TestCase):
         self.assertEqual(e.add_spawnable_from_class(SEQ, "/Script/Engine.CameraActor"), BINDING)
         e.python.assert_not_called()
 
-    def test_missing_editor_session_can_use_verified_background_api(self):
+    def test_missing_editor_session_uses_the_official_instance_tool(self):
         e = self.editor(native=INVALID, inventories=[[], [], [BINDING]], focused="None")
         self.assertEqual(e.add_spawnable_from_class(SEQ, "/Script/Engine.CameraActor"), BINDING)
-        e.python.assert_called_once()
-        script = e.python.call_args.args[0]
-        self.assertIn("MovieSceneSequenceExtensions.add_spawnable_from_class", script)
-        self.assertNotIn("open_level_sequence", script)
+        e.python.assert_not_called()                      # MCP only: no Remote Python, no build allowlist
+        tools = [c.args[0] for c in e.seq.call_args_list]
+        self.assertEqual(tools.count("add_spawnable_from_instance"), 1)
+        self.assertNotIn("open_sequence", tools)
+
+    def test_invalid_instance_result_is_not_a_creation(self):
+        e = self.editor(native=INVALID, inventories=[[], []], focused="None", instance=INVALID)
+        with self.assertRaisesRegex(RuntimeError, "Invalid Sequencer binding"):
+            e.add_spawnable_from_class(SEQ, "/Script/Engine.CameraActor")
+
+    def test_instance_timeout_is_not_retried(self):
+        e = self.editor(native=INVALID, inventories=[[], []], focused="None", instance=TimeoutError("unknown completion"))
+        with self.assertRaises(TimeoutError):
+            e.add_spawnable_from_class(SEQ, "/Script/Engine.CameraActor")
+        self.assertEqual([c.args[0] for c in e.seq.call_args_list].count("add_spawnable_from_instance"), 1)
+
+    def test_malformed_class_path_fails_before_any_call(self):
+        e = self.editor()
+        for path in ("CameraActor", "/Script/Engine.Default__CameraActor", "/Game/BP.BP_C:Sub"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                e.add_spawnable_from_class(SEQ, path)
+        e.seq.assert_not_called()
 
     def test_changed_inventory_refuses_fallback(self):
         e = self.editor(native=INVALID, inventories=[[], [BINDING]])

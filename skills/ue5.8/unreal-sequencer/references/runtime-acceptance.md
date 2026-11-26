@@ -2,8 +2,9 @@
 
 These are selectable acceptance procedures, not completed UE tests. Use the
 [shared runtime result record](../../unreal-engine-mcp/references/shared-conventions.md#runtime-result-record).
-The current builder/sample/legacy-render helpers require explicit UI opt-in;
-do not enable that flag for a background task. Use discovered official background
+The builder and the inspector run in the background; the sampler, the legacy render and the
+builder's actor/animated-lens path require explicit UI opt-in. Do not enable that flag for a
+background task. A background build is structural evidence only. Use discovered official background
 operations where available and mark unsupported runtime checks `not_run` or
 `blocked` with the reason. Inspect structure without opening a timeline.
 

@@ -67,10 +67,27 @@ on a cached schema deletes that entry (the call itself is never retried). Use
 `--refresh-schema` to refresh the inventory as well as schemas, including on a
 resumed session, or `--no-cache` to bypass the schema cache.
 
-Each HTTP request to the UE 5.8.4 server took ~300 ms in testing, even for a
-1.7 KB `tools/list`, with background CPU throttling already off. A fresh CLI
-`call` needs six (initialize, initialized, `tools/list`, `list_toolsets`, the
-call, close): ~2 s. The CLI therefore keeps its session:
+The server answers on the editor's tick. With the editor preference **Use Less
+CPU when in Background** (`bThrottleCPUWhenNotForeground`, Editor Preferences >
+General > Performance) on, an unfocused editor ticks at 3 fps: 0.333 s per
+request measured on UE 5.8.4 (2026-11-25), 0.024 s with it off. An earlier
+audit recorded ~300 ms per request "with throttling already off"; treat that as
+the throttled figure and read the preference instead of assuming it:
+
+```powershell
+python scripts/builtin_mcp.py call GetSectionPropertyValues --toolset ConfigSettingsToolset --args-file <session>/throttle.json
+# {"containerName": "Editor", "categoryName": "General", "sectionName": "EditorPerformanceSettings", "propertyNames": ["bThrottleCPUWhenNotForeground"]}
+```
+
+Before a job of more than a few dozen calls, tell the user what the preference
+costs and, with their consent, set it to false through `SetSectionProperties`
+(in memory: do not call `SaveSection`), then set it back and read it back when
+the job ends, also after a failure. Never change it silently, and never leave
+it changed.
+
+A fresh CLI `call` needs six requests (initialize, initialized, `tools/list`,
+`list_toolsets`, the call, close): ~2 s while throttled. The CLI therefore keeps
+its session:
 
 - The session id, inventory and serving-editor identity are saved in
   `sessions/` on exit instead of closing the session. Each new client first
@@ -137,9 +154,14 @@ use `UnrealMcpClient.run_tool_script(script)`. Behaviour observed on UE 5.8.4:
 - **Any failing tool call fails the whole script, even inside `try/except`.**
   Only batch calls that must succeed: take names (emitters, expressions) from a
   summary call first, and query only properties that `list_properties` reported.
-- Each call still costs ~0.25 s inside the editor; batching saves HTTP round
-  trips, not tool time. Skip calls you can infer (for example the expression
-  class from its default object name `MaterialExpressionAdd_3`).
+- Batching saves HTTP round trips, not editor ticks. While the editor is
+  throttled in the background each in-script call still costs ~0.27 s (30 calls:
+  10.0 s separately, 8.0 s in one script); unthrottled, 36 calls in one script
+  took 0.33 s against ~0.9 s separately. Fix the throttle first, then batch.
+  Skip calls you can infer (for example the expression class from its default
+  object name `MaterialExpressionAdd_3`).
+- A script that fails keeps the writes its earlier calls made. Do not replay it;
+  read the state back first.
 - Results are strict dicts: `.get(key, default)` raises. Round-trip each result
   through `json.loads(json.dumps(...))`. Object references then arrive either as
   `{"refPath": ...}` or as a bare path string; accept both.

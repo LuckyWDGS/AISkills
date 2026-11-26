@@ -110,7 +110,7 @@ UMG/MVVM 的结构回读、编译、实际分辨率布局、输入焦点和绑�
 
 | 官方域 | 可以用于什么 | 边界 |
 |---|---|---|
-| AnimationAssistantToolset | Control Rig 层级/图/连线/变量；Sequencer 轨道/绑定、关键帧、Control Rig、导入导出/烘焙、条件和 Outliner | 不是完整 Gameplay AnimBlueprint 状态机编辑器。部分显式 sequence 接口仍依赖打开时间轴，例如 add_spawnable_from_class；按 Sequencer 技能的后台封装处理。详见[动画与状态机](animation-state-machines-mcp.md) |
+| AnimationAssistantToolset | Control Rig 层级/图/连线/变量；Sequencer 轨道/绑定、关键帧、Control Rig、导入导出/烘焙、条件和 Outliner | 不是完整 Gameplay AnimBlueprint 状态机编辑器。部分显式 sequence 接口仍依赖打开时间轴，例如 add_spawnable_from_class；后台改用官方 add_spawnable_from_instance（传类默认对象），按 Sequencer 技能的后台封装处理。详见[动画与状态机](animation-state-machines-mcp.md) |
 | StateTreeToolset / AIModuleToolset | StateTree 状态/任务/条件/过渡/全局任务/评估器；BehaviorTree 节点/子树/Blackboard/装饰器 | 当前 inspection 接口没有专用拓扑写入；不是完整导航或 AI 感知调试器 |
 | NiagaraToolsets | 系统/发射器/堆栈/Renderer 的 schema、拓扑、值、模块/变量编辑、依赖、编译和问题 | 结构正常不证明效果好看或运行时已触发；按 Niagara 技能验收 |
 | Material / MI / Texture | 材质图、函数/MPC、参数/实例、导入、公开纹理设置与尺寸 | Shader 统计与目标设备 GPU 时长分开，不能代替所有平台性能实测 |

@@ -8,7 +8,10 @@ from fractions import Fraction
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
-from PIL import Image
+try:  # only the render-evidence tests decode images; the rest of this file runs without Pillow
+    from PIL import Image
+except ImportError:
+    Image = None
 
 import sequence_plan_apply as apply
 import sequence_render as render
@@ -46,12 +49,20 @@ class RateAndBuildTests(unittest.TestCase):
             with self.subTest(rate=rate), self.assertRaises((ValueError, ZeroDivisionError)):
                 frame_rate(rate)
 
-    def test_default_ui_refusal_precedes_any_asset_write(self):
+    def test_ui_helpers_still_refuse_without_opt_in(self):
         editor = build_editor()
-        editor.sequence_state.side_effect = lambda **kw: Editor.sequence_state(editor, **kw)
-        with self.assertRaises(RuntimeError):
-            apply.build(normalize({'sequence': {'path': '/Game/T/LS', 'seconds': 1}}), editor)
+        with self.assertRaisesRegex(RuntimeError, 'requires opening Sequencer'):
+            Editor.sequence_state(editor)
         editor.seq.assert_not_called()
+
+    def test_plan_needing_the_timeline_is_refused_before_any_write(self):
+        editor = build_editor()
+        plan = normalize({'sequence': {'path': '/Game/T/LS_T', 'seconds': 1},
+                          'actors': [{'actor': 'Hero', 'keys': [{'time': 0, 'offset': [0, 0, 0]}]}]})
+        with self.assertRaisesRegex(RuntimeError, 'No verified background route'):
+            apply.build(plan, editor)
+        editor.seq.assert_not_called()
+        editor.asset_exists.assert_not_called()
         editor.backup_asset.assert_not_called()
 
     def test_replace_requires_saved_backup_before_creation(self):
@@ -218,6 +229,7 @@ class FakeRenderer:
         return [] if self.callback is None else [{'message': self.token + ' ' + str(self.callback)}]
 
 
+@unittest.skipIf(Image is None, "Pillow is not installed (pip install -r requirements.txt)")
 class RenderTests(unittest.TestCase):
     def run_render(self, renderer, out):
         with patch.object(render.time, 'monotonic', side_effect=[0, 0, 1]), patch.object(render.time, 'sleep'):

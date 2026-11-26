@@ -106,6 +106,23 @@ class AnnotationTests(unittest.TestCase):
         self.assertFalse(report["checked"]["annotations"])
         self.assertNotIn("entry_without_frame", {item["rule"] for item in report["findings"]})
 
+    def test_unreadable_frames_are_reported_and_categories_still_checked(self):
+        """Remote Execution off: the lint must not crash, must not pass, and must keep the MCP-only checks."""
+        report = lint.lint(snapshot(clean_event_graph(), variables=("Speed", "bDebugLog")),
+                           categories={"Speed": "", "bDebugLog": "投掷|调试"},
+                           comments_error="No editor answered Python Remote Execution discovery")
+        rules = {item["rule"]: item for item in report["findings"]}
+        self.assertEqual(rules["variable_without_category"]["nodes"], ["Speed"])
+        self.assertIn("Remote Execution", rules["annotations_unchecked"]["message"])
+        self.assertEqual(report["checked"]["annotations"], False)
+        self.assertEqual(report["checked"]["categories"], True)
+        self.assertFalse(report["passed"])
+
+    def test_frames_skipped_on_request_do_not_fail_the_lint(self):
+        report = lint.lint(snapshot(clean_event_graph(), variables=("bDebugLog",)), categories={"bDebugLog": "投掷|调试"})
+        self.assertNotIn("annotations_unchecked", {item["rule"] for item in report["findings"]})
+        self.assertTrue(report["checked"]["categories"])
+
 
 if __name__ == "__main__":
     unittest.main()

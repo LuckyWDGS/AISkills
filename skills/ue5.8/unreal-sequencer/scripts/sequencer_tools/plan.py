@@ -16,6 +16,13 @@ Times are seconds ("time", "start", "end") or display-rate frames ("frame", "sta
 tools take. Camera rotation is explicit ("rotation": [pitch, yaw, roll]) or aimed with "look_at"
 (an actor label or a world point); a label aims at the actor's bounds centre, or at its pivot with
 "aim": "pivot" on the camera. "focus": "auto" focuses on the look-at point.
+
+A master sequence lists its shots as sub-sequences instead of (or besides) cameras:
+
+    {"sequence": {"path": "/Game/Cinematics/SEQ010_Intro/LS_SEQ010_Intro_Master", "fps": 30},
+     "subsequences": [{"sequence": "/Game/Cinematics/SEQ010_Intro/Shots/LS_SEQ010_Intro_SH0010", "start": 0, "end": 4},
+                      {"sequence": "/Game/Cinematics/SEQ010_Intro/Shots/LS_SEQ010_Intro_SH0020", "start": 4, "end": 8}],
+     "fade": [{"time": 0, "value": 1}, {"time": 0.5, "value": 0}]}
 """
 
 from __future__ import annotations
@@ -27,6 +34,8 @@ from typing import Any
 
 INTERPOLATIONS = {"cubic", "linear", "constant", "break", ""}
 DEFAULT_FPS = 30
+LENS_FIELDS = ("focal", "focus", "aperture")
+SEQUENCE_PREFIX = "LS_"
 
 
 def finding(severity: str, rule: str, message: str, **detail: Any) -> dict[str, Any]:
@@ -90,7 +99,7 @@ def normalize(plan: dict[str, Any]) -> dict[str, Any]:
     start = to_frame(seq, fps, "start", "start_frame") or 0
     end = to_frame(seq, fps, "seconds", "end_frame")
     if end is None and seq.get("seconds") is None:
-        ends = [to_frame(s, fps, "end", "end_frame") for s in plan.get("shots", [])]
+        ends = [to_frame(s, fps, "end", "end_frame") for s in plan.get("shots", []) + plan.get("subsequences", [])]
         end = max([e for e in ends if e is not None], default=None)
     seq["start_frame"], seq["end_frame"] = start, end
     for camera in plan.get("cameras", []):
@@ -108,6 +117,9 @@ def normalize(plan: dict[str, Any]) -> dict[str, Any]:
             anim["end_frame"] = to_frame(anim, fps, "end", "end_frame")
     for key in plan.get("fade", []):
         key["frame"] = to_frame(key, fps, "time", "frame")
+    for sub in plan.get("subsequences", []):
+        sub["start_frame"] = to_frame(sub, fps, "start", "start_frame")
+        sub["end_frame"] = to_frame(sub, fps, "end", "end_frame")
     return plan
 
 
@@ -118,6 +130,9 @@ def validate(plan: dict[str, Any]) -> list[dict[str, Any]]:
     path = str(seq.get("path") or "")
     if not path.startswith("/Game/") or path.endswith("/"):
         out.append(finding("error", "sequence_path", f"sequence.path must be a /Game/... asset path, got {path!r}"))
+    elif not path.rsplit("/", 1)[-1].startswith(SEQUENCE_PREFIX):
+        out.append(finding("warning", "naming", f"Level Sequence assets are named {SEQUENCE_PREFIX}<Name> "
+                           f"(see cinematic-delivery-standards.md), got {path.rsplit('/', 1)[-1]!r}"))
     start, end = seq.get("start_frame"), seq.get("end_frame")
     if end is None or end <= (start or 0):
         out.append(finding("error", "sequence_range", "sequence needs seconds/end_frame (or shots) after its start"))
@@ -150,8 +165,12 @@ def validate(plan: dict[str, Any]) -> list[dict[str, Any]]:
         if "keys" in camera and "location" not in (keys[0] if keys else {}):
             out.append(finding("warning", "camera_start", f"camera {cid}: first key has no location; the camera starts where it spawns"))
     shots = sorted(plan.get("shots", []), key=lambda s: (s.get("start_frame") is None, s.get("start_frame") or 0))
-    if not shots:
+    subs = plan.get("subsequences", [])
+    if not shots and not subs:
         out.append(finding("warning", "no_shots", "no shots: the sequence will have no camera cuts"))
+    if shots and subs:
+        out.append(finding("warning", "mixed_master", "camera cuts and sub-sequence shots in one sequence: the master's "
+                           "own cuts take the view from the shots' cameras; keep cameras inside the shot sequences"))
     previous_end = start or 0
     for shot in shots:
         cid, s, e = shot.get("camera"), shot.get("start_frame"), shot.get("end_frame")
@@ -182,7 +201,54 @@ def validate(plan: dict[str, Any]) -> list[dict[str, Any]]:
         anim = actor.get("animation")
         if anim and (not str(anim.get("asset", "")).startswith("/Game/") or anim.get("end_frame") is None):
             out.append(finding("error", "animation", f"actor {actor.get('actor')}: animation needs a /Game asset and an end"))
+    previous_end = start or 0
+    ordered = sorted(subs, key=lambda item: (item.get("start_frame") is None, item.get("start_frame") or 0))
+    for sub in ordered:
+        target, s_frame, e_frame = str(sub.get("sequence") or ""), sub.get("start_frame"), sub.get("end_frame")
+        if not target.startswith("/Game/") or target.endswith("/") or target.split(".")[0] == path.split(".")[0]:
+            out.append(finding("error", "subsequence_path", f"subsequence needs another /Game/... Level Sequence, got {target!r}"))
+        if s_frame is None or e_frame is None or e_frame <= s_frame:
+            out.append(finding("error", "subsequence_range", f"subsequence {target} needs start < end"))
+            continue
+        if s_frame > previous_end:
+            out.append(finding("warning", "shot_gap", f"no shot between frames {previous_end} and {s_frame}"))
+        elif s_frame < previous_end:
+            out.append(finding("error", "shot_overlap", f"shot {target} starts at {s_frame} before the previous shot ends at {previous_end}"))
+        previous_end = e_frame
+    if ordered and end is not None and previous_end < end:
+        out.append(finding("warning", "shot_gap", f"no shot between frames {previous_end} and {end}"))
     return out
+
+
+def background_blockers(plan: dict[str, Any]) -> list[dict[str, Any]]:
+    """Plan features without a verified background (no open timeline) MCP route on UE 5.8.4.
+
+    Level-actor bindings need add_actors, and animated lens values need the camera component's property
+    tracks that create_camera builds; both act on the sequence open in Sequencer.
+    """
+    out: list[dict[str, Any]] = []
+    if plan.get("actors"):
+        out.append(finding("error", "background_unsupported", "actors[] binds level actors as possessables; "
+                           "that needs the timeline open (add_actors)", feature="actors"))
+    for camera in plan.get("cameras", []):
+        keys = camera.get("keys", [])
+        first = {field: (keys[0].get(field, camera.get(field)) if keys else camera.get(field)) for field in LENS_FIELDS}
+        for key in keys[1:]:
+            changed = [field for field in LENS_FIELDS if key.get(field) is not None
+                       and (key[field] == "auto" or key[field] != first[field])]
+            if changed:
+                out.append(finding("error", "background_unsupported",
+                                   f"camera {camera.get('id')} animates {', '.join(changed)} at frame {key.get('frame')}; "
+                                   "a background camera has one static lens (its first key)", feature="animated_lens"))
+                break
+    return out
+
+
+def static_lens(camera: dict[str, Any], resolved_keys: list[dict[str, Any]]) -> dict[str, float]:
+    """Lens of a background camera: the resolved first key (camera-level values already folded in)."""
+    first = resolved_keys[0] if resolved_keys else {}
+    return {field: float(first[field]) for field in LENS_FIELDS
+            if isinstance(first.get(field), (int, float)) and not isinstance(first.get(field), bool)}
 
 
 def resolve_camera_keys(camera: dict[str, Any], positions: dict[str, list[float]]) -> list[dict[str, Any]]:

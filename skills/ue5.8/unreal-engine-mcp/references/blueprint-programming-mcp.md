@@ -37,6 +37,39 @@ a project character Blueprint. Treat that inventory as schema/read evidence;
 write, compile and runtime claims need operation-specific results. Graph access
 does not establish breakpoint, stepping or executed-pin coverage.
 
+## Authoring a new Blueprint
+
+The 2026-11-25 live run on UE 5.8.4 created a Blueprint and its interface with these
+BlueprintTools without opening an editor tab. Unless a row says "not run", its first tool
+returned without error and was read back (`list_variables`, `get_variable_category`,
+`list_graphs`, `get_connected_subgraph`), and the result compiled. Re-read each schema with
+`describe-tool` before the first call.
+
+| Step | Tool | Notes from the live run |
+|---|---|---|
+| Asset | `create(folder_path, asset_name, asset_type)` | `asset_type` is the parent class ref, e.g. `{"refPath": "/Script/Engine.Actor"}`; `set_parent` reparents (not run) |
+| Variables | `add_variable(blueprint, name, type_name)` | `type_name`: `bool`, `int`, `float`, `byte`, `string`, `name`, `text`, `Vector`, `Rotator`, `Transform`, `Vector2D`, `LinearColor`; pass `graph` for a function-local variable, `container_type` for arrays/sets/maps |
+| Object/struct variables | `add_object_variable(..., object_class)`, `add_struct_variable(..., struct_type)` | class or struct ref; the struct tool was not run |
+| Variable details | `set_variable_category`, `set_variable_instance_editable`, `set_variable_replication` | Chinese category paths such as `过场触发|调试` read back unchanged; replication not run |
+| Functions | `add_function_graph(blueprint, graph_name)` then `add_function_param(graph, param_name, param_type, input_param)` | returns the graph ref; object/struct parameters have their own tools; `remove_function_graph` also removes a dispatcher |
+| Events | `add_event(blueprint, event_name, position)` | an inherited name such as `ReceiveBeginPlay` creates the override, any other name a custom event; idempotent |
+| Component events | `list_component_events(component)`, `add_component_bound_event(component, event_name, graph)` | not run live |
+| Dispatchers | `add_event_dispatcher(blueprint, name)`; bind with `get/set_create_event_function`, `list_compatible_event_functions` | creation run live, binding not |
+| Read one chain | `get_connected_subgraph(node)` | every node reachable from an event; cheaper than `find_nodes` + `get_node_infos` on a large EventGraph |
+| Nodes and wires | `create_node`, `connect_pins`, `set_pin_value`, `get_pin_value`, `add_node_pin`, `delete_node` | not run in this check; discover `type_id` and pin names on this graph first (below) |
+| Compile | `compile_blueprint(blueprint, warnings_as_errors)` | then read `LogBlueprint` through `LogsToolset.GetLogEntries` |
+
+Order that avoids rework: asset, variables with their categories, functions and parameters,
+events, then nodes and wires, then compile. A member variable's getter/setter `type_id` contains
+its category path and display name (`bDebugLog` in `过场触发|调试` is
+`变量|过场触发|调试|获取DebugLog` in a Chinese editor), so set categories before looking up
+those node types and look them up again after changing one.
+
+In a localized editor node `type_id`s are localized: category segments are translated and many
+titles are not (`开发|PrintString`, `工具|流程控制|分支`). Search with `find_node_types` by an
+untranslated fragment (`PrintString`) or the localized title (`分支`), never by the English UI
+label (`Print String` and `Branch` return nothing useful), and use the returned string verbatim.
+
 ## Graph edits
 
 For an existing Blueprint's logic or connection lines, use the read-only
@@ -107,9 +140,10 @@ Blueprints, animation/state graphs, materials and Niagara as appropriate:
   for the preceding branch, and document intentionally unused pins.
 - Give new functions/variables/components clear names and Chinese categories.
   Every authored function graph gets a Chinese function frame around its entry
-  (purpose, inputs, outputs, side effects, caller). Details-panel function
-  descriptions, variable tooltips and function categories had no verified stock
-  write route in the audited 5.8.4 build; recheck live tools after upgrades.
+  (purpose, inputs, outputs, side effects, caller). Variable categories are written with
+  `BlueprintTools.set_variable_category` and read with `get_variable_category`.
+  Details-panel function descriptions, variable tooltips and function categories had no
+  verified stock write route in the audited 5.8.4 build; recheck live tools after upgrades.
   Default to comment frames, supported categories and a handoff description table.
   The bundled MCPBlueprintMetadata plugin is optional for explicitly requested
   hover metadata ([delivery standards](blueprint-delivery-standards.md#5-chinese-explanations-for-functions-variables-and-modules)). Keep project/API
@@ -149,6 +183,12 @@ ID, and the detailed purpose/entry/timing explanation. Verify all text and frame
 membership before saving. This is annotation support, not general node-property
 write coverage.
 
+Comment frames therefore depend on Python Remote Execution being enabled in the project.
+Check it before promising frames (`python_remote.py nodes` lists the editor); when it is off,
+say so, deliver names, categories and the description table, and leave frames for when the
+user enables it. `blueprint_lint.py` then reports `annotations_unchecked` instead of failing;
+`--no-frames` skips the frame read on purpose and keeps the category check.
+
 Read-only inspections should report existing annotations and gaps without
 adding comments, saving or clearing dirty flags. `scripts/blueprint_lint.py`
 reads frames (`BlueprintGraphEditor.list_comment_nodes`,
@@ -182,7 +222,23 @@ live annotation reads. Returned topology diagnostics also fail strict lint,
 even when the visible layout looks clean. A reused snapshot remains evidence
 of that capture, not a fresh runtime observation.
 
-### Chinese-editor DSL limitation observed in 5.8.4
+### The graph DSL needs an English editor
+
+`write_graph_dsl(graph, code)` builds a whole event or function body from one script and
+compiles it, which would replace dozens of `create_node`/`connect_pins` calls. In UE 5.8.4 it
+only works when the editor language is English, for reading and for writing:
+
+- **Write:** in a Chinese editor a function containing `(if ...)` failed with
+  `The node could not be created / Utilities|FlowControl|Branch does not exist`. The transpiler
+  emits English type ids for its own constructs (`if`, `for`, `switch`, operators, casts) while
+  the live catalog is localized (`工具|流程控制|分支`). The failed write left the graph with only
+  its entry node. Epic's documented examples (`Development|PrintString`,
+  `Variables|Default|GetMyVar`) do not exist under those names either.
+- **Read:** see below; the decompiler compares the execution pin type with the literal `Exec`.
+
+Do not change the user's editor language to get the DSL. If a task has many graphs to author,
+tell the user that switching Editor Preferences > Region & Language to English would allow
+one-call graph authoring, and let them decide. Otherwise use the typed node tools.
 
 In the tested Chinese editor, `read_graph_dsl` returned `""` for a `Move` function
 whose `find_nodes` result contained 9 nodes and an EventGraph containing 15 nodes.

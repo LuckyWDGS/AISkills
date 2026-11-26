@@ -14,7 +14,15 @@ started or suggested.
 Follow the [shared UE conventions](references/shared-conventions.md): background
 editor connections only (no window focus/move/resize, console keystrokes or UI
 automation unless the user asks for that UI operation, and never as a fallback),
-and Chinese annotations on modules you author or change.
+Chinese annotations on modules you author or change, project-standard naming and
+folder layout, and test assets under one temporary root that is deleted and
+checked against a baseline afterwards.
+
+Start every session with the
+[preflight](references/shared-conventions.md#preflight-for-a-session): is the MCP
+server listening, is Python Remote Execution on (comment frames and two lint
+scripts need it), and is the editor throttled in the background (0.33 s versus
+0.02 s per call). Report what you found before the first write.
 
 For implementation or repair, read [developer workflow](references/developer-workflow.md).
 For code lookup, errors or crashes, read [debugging and source navigation](references/debugging-and-source-navigation.md).
@@ -96,7 +104,9 @@ avoids repeated MCP handshakes; each run still verifies the current serving proc
 argument names are rejected locally with a did-you-mean suggestion; UE itself
 silently ignores unknown argument names. In Git Bash set
 `MSYS_NO_PATHCONV=1`, or `/Game/...` arguments are rewritten to filesystem paths. Parallel calls are
-serialized by the server, so batch with `run-script` instead. On Windows, write
+serialized by the server, so batch with `run-script` instead; batching saves
+round trips, not editor ticks, so check the
+[background throttle](references/builtin-mcp.md#schema-cache-and-call-cost) first. On Windows, write
 large or CJK output with the global `--out <file>` (UTF-8) instead of piping it, or set `PYTHONUTF8=1`
 for any Python that reads the pipe; a GBK console reader garbles UTF-8 text.
 
@@ -115,7 +125,13 @@ Choose the multi-step route by what failure must look like:
 
 Startup: enable `ModelContextProtocol` plus the needed domain toolset plugins and
 set `bAutoStartServer=true`, or launch with `-ModelContextProtocolStartServer
--ModelContextProtocolPort=8000` for an authorized launch. `ensure` only checks
+-ModelContextProtocolPort=8000` for an authorized launch. `bAutoStartServer`
+defaults to false, so a project with the plugins enabled can register every
+toolset and still listen on nothing. In a running editor the user starts the
+server without a restart by typing `ModelContextProtocol.StartServer` in the Cmd
+box (`ModelContextProtocol.StopServer` stops it); ask them to, do not type it
+yourself. The setting lives in `EditorPerProjectUserSettings`
+([preflight](references/shared-conventions.md#preflight-for-a-session)). `ensure` only checks
 the endpoint and explains these routes; it never starts or relaunches an editor.
 Only one editor can own port 8000. `status` reports the listening process's
 `.uproject`, engine version and current level; on a multi-editor host pass
@@ -198,8 +214,12 @@ Recommend C++ for a demonstrated API limitation, measured performance need, or
 an existing project convention, while preserving the requested Blueprint interface.
 
 Read [references/blueprint-programming-mcp.md](references/blueprint-programming-mcp.md)
-for official graph inspection, component/default edits, batching, compile/log
-verification, and the observed Chinese-editor DSL limitation.
+for the [authoring recipe](references/blueprint-programming-mcp.md#authoring-a-new-blueprint)
+(asset, variables and categories, functions, events, dispatchers, compile: all
+on BlueprintTools, no editor tab), official graph inspection, component/default
+edits, batching, compile/log verification, localized node `type_id`s, and why
+Epic's graph DSL (`read_graph_dsl` / `write_graph_dsl`) only works in an English
+editor.
 
 For a gameplay feature, follow [Blueprint delivery standards](references/blueprint-delivery-standards.md):
 
@@ -224,7 +244,11 @@ For a gameplay feature, follow [Blueprint delivery standards](references/bluepri
 6. Verify changed behavior with runtime state and log numbers using relevant
    [runtime acceptance cases](references/runtime-acceptance.md); screenshot only
    to answer a named visual question. Record unrun cases explicitly.
-7. Finish with `scripts/blueprint_lint.py --strict`.
+7. Finish with `scripts/blueprint_lint.py --strict`. Without Python Remote
+   Execution it cannot read comment frames: it then reports
+   `annotations_unchecked` (still a failing warning) and keeps the layout,
+   logging and category checks. State that gap in the handoff; do not hide it
+   with `--no-frames` unless the user accepted delivery without frame checks.
 
 For Animation Blueprints, animation state machines, BlendSpaces, Montages,
 StateTree and Behavior Trees, read

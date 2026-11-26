@@ -41,6 +41,49 @@ domain-specific details.
   acceptance, and [debugging and source navigation](debugging-and-source-navigation.md)
   to trace bindings, implementations and failure causes.
 
+## Preflight for a session
+
+Three facts decide how a task runs; read them once, before the first write, and say what you
+found. None of them is a reason to change a setting without the user's consent.
+
+- **Is the MCP server up?** The plugin can be enabled while `bAutoStartServer` is false
+  (its default): the editor then registers every toolset and listens on nothing.
+  `builtin_mcp.py status` fails with "Nothing is listening". The user starts it without a
+  restart by typing `ModelContextProtocol.StartServer` in the editor's Cmd box, or makes it
+  permanent with `bAutoStartServer=True` under
+  `[/Script/ModelContextProtocolEngine.ModelContextProtocolSettings]` in
+  `Saved/Config/WindowsEditor/EditorPerProjectUserSettings.ini` (written while the editor is
+  closed; the editor rewrites that file on exit). Do not type into the user's console yourself.
+- **Is Python Remote Execution on?** `python_remote.py nodes` returns `[]` when it is not.
+  Then only MCP is available: Blueprint comment frames cannot be read or written,
+  `blueprint_lint.py` reports `annotations_unchecked`, and `sequence_inspect.py` reports
+  `metadata_unavailable`. Say so at the start instead of discovering it at the final lint.
+  Enabling it is a saved project setting ([Epic Python Remote Execution](official-python-remote.md)).
+- **Is the editor throttled in the background?** `bThrottleCPUWhenNotForeground` makes every
+  call take ~0.33 s instead of ~0.02 s ([call cost](builtin-mcp.md#schema-cache-and-call-cost)).
+
+Also note the editor language. In a non-English editor the Blueprint node catalog is
+localized, which disables Epic's graph DSL
+([Blueprint programming](blueprint-programming-mcp.md#the-graph-dsl-needs-an-english-editor)).
+
+## Naming, layout and test assets
+
+- Match the project's existing naming and folder layout; look before creating. Without a
+  project convention use the usual prefixes (`BP_`, `WBP_`, `M_`, `MI_`, `T_`, `NS_`, `LS_`,
+  `AS_`, `DA_`, `DT_`) and a folder per feature or per sequence
+  ([cinematic layout](../../unreal-sequencer/references/cinematic-delivery-standards.md#2-naming-and-layout)).
+  ASCII asset names; Chinese belongs in display names, categories and comments.
+- Tests and experiments get the same care as deliverables: one temporary root
+  (`/Game/_Temp_<Purpose>/`) that repeats the production layout beneath it, with production
+  style names. Never scatter test assets through real folders.
+- Record a baseline before the first write (asset list and folder list under `/Game`, current
+  level and its dirty state, actor count, open asset editors) and keep it in the session
+  directory.
+- Do not save test assets unless the task needs them on disk. Delete assets first (a master
+  before the sequences it plays), then the temporary root, then compare with the baseline in
+  the editor and on disk. Report every other change made to the project: config edits,
+  restarts, temporarily changed preferences, files the editor rewrote.
+
 ## Execution boundaries
 
 - Resolve the expected project before writes (`--project`, `--expect-project`

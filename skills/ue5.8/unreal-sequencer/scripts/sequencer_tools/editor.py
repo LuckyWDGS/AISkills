@@ -13,6 +13,11 @@ Verified behaviour (UE 5.8.4, see references/sequencer-mcp-toolsets.md):
 - set_camera_cut_binding fails inside the tool ("call() takes at most 0 arguments"); use
   get_binding_id + ObjectTools for complete camera-cut binding IDs (bind_camera_cuts).
 - SceneTools.find_actors(name=...) is a substring match on actor labels; filter on the exact label.
+- Background (no open timeline): add_spawnable_from_class returns a zero-GUID proxy and writes nothing, while
+  add_spawnable_from_instance(sequence, <class default object>) creates a valid spawnable with a spawn track.
+  Its template is <sequence>:MovieScene_0.Default__<Class>_<N>; the lens lives on its CameraComponent.
+- With the editor preference "Use Less CPU when in Background" on, an unfocused editor answers one tool call
+  per ~0.33 s (3 fps); off, ~0.02 s. Batch keys in one ProgrammaticToolset script (add_float_keys).
 """
 
 from __future__ import annotations
@@ -24,7 +29,6 @@ from typing import Any
 from uuid import UUID
 
 from .mcp import connect, marker_json, run_python, unwrap_result
-from .background_compat import spawnable_script
 
 SEQ_TOOLS = "SequencerTools"
 KEY_TOOLS = "SequencerKeyframingTools"
@@ -36,7 +40,13 @@ TRACK = {
     "fade": "/Script/MovieSceneTracks.MovieSceneFadeTrack",
     "float": "/Script/MovieSceneTracks.MovieSceneFloatTrack",
     "event": "/Script/MovieSceneTracks.MovieSceneEventTrack",
+    "shot": "/Script/MovieSceneTracks.MovieSceneCinematicShotTrack",
 }
+CINE_CAMERA = "/Script/CinematicCamera.CineCameraActor"
+PERFORMANCE_SECTION = {"containerName": "Editor", "categoryName": "General", "sectionName": "EditorPerformanceSettings"}
+THROTTLE_PROPERTY = "bThrottleCPUWhenNotForeground"
+KEYS_PER_SCRIPT = 300      # a throttled editor spends ~0.27 s per in-script call; stay well inside the client timeout
+LENS_PROPERTIES = {"focal": "currentFocalLength", "aperture": "currentAperture"}
 
 
 def object_ref(asset_path: str) -> dict[str, str]:
@@ -47,6 +57,18 @@ def object_ref(asset_path: str) -> dict[str, str]:
 def short(ref: Any) -> str:
     path = ref.get("refPath", "") if isinstance(ref, dict) else str(ref)
     return path.rsplit(".", 1)[-1].rsplit(":", 1)[-1]
+
+
+def default_object_ref(class_path: str) -> dict[str, str]:
+    """Class default object of a native (/Script/Module.Class) or Blueprint (/Game/X/BP.BP_C) class path."""
+    package, _, name = class_path.rpartition(".")
+    if not package.startswith("/") or not name or ":" in class_path or name.startswith("Default__"):
+        raise ValueError(f"expected a class path such as {CINE_CAMERA}, got {class_path!r}")
+    return {"refPath": f"{package}.Default__{name}"}
+
+
+def decoded(value: Any) -> Any:
+    return json.loads(value) if isinstance(value, str) else value
 
 
 def valid_binding(binding: Any, sequence: dict[str, str] | None = None) -> dict[str, Any]:
@@ -123,6 +145,51 @@ class Editor:
             record["error"] = str(exc)
             raise
         return record["result"]
+
+    def script(self, code: str) -> Any:
+        """One ProgrammaticToolset round trip. A failing call fails the script and keeps the writes before it."""
+        record: dict[str, Any] = {"tool": "ProgrammaticToolset.execute_tool_script", "chars": len(code)}
+        self.calls.append(record)
+        try:
+            record["result"] = self.client.run_tool_script(code)
+        except Exception as exc:
+            record["error"] = str(exc)[:600]
+            raise
+        return record["result"]
+
+    # -- editor responsiveness -----------------------------------------------------------
+    def background_throttle(self) -> bool | None:
+        """The editor's "Use Less CPU when in Background" preference; None when it cannot be read."""
+        try:
+            values = decoded(self.call("ConfigSettingsToolset", "GetSectionPropertyValues",
+                                       propertyNames=[THROTTLE_PROPERTY], **PERFORMANCE_SECTION))
+        except Exception:  # the toolset plugin may be disabled; that is not a build failure
+            return None
+        value = values.get(THROTTLE_PROPERTY) if isinstance(values, dict) else None
+        return value if isinstance(value, bool) else None
+
+    def _set_throttle(self, value: bool) -> None:
+        ok = self.call("ConfigSettingsToolset", "SetSectionProperties",
+                       propertiesJson=json.dumps({THROTTLE_PROPERTY: value}), **PERFORMANCE_SECTION)
+        if ok is not True or self.background_throttle() is not value:
+            raise RuntimeError(f"{THROTTLE_PROPERTY} readback is not {value}; check Editor Preferences > Performance")
+
+    @contextmanager
+    def unthrottled(self, enabled: bool):
+        """Turn the background throttle off in memory for the block and restore it; never calls SaveSection.
+
+        This changes a user preference for the duration, so callers pass enabled=True only on the user's request.
+        """
+        info: dict[str, Any] = {"before": self.background_throttle(), "changed": False}
+        if enabled and info["before"] is True:
+            self._set_throttle(False)
+            info["changed"] = True
+        try:
+            yield info
+        finally:
+            if info["changed"]:
+                self._set_throttle(True)
+                info["restored"] = True
 
     # -- level -------------------------------------------------------------------------
     def find_actor(self, label: str) -> dict[str, str] | None:
@@ -213,7 +280,13 @@ class Editor:
 
     # -- sequence structure ----------------------------------------------------------------
     def add_spawnable_from_class(self, sequence: dict[str, str], actor_class_path: str) -> dict[str, Any]:
-        """MCP first; fill its verified active-Sequencer gap without opening a timeline."""
+        """Official MCP only: the class tool for an open timeline, the instance tool for a background sequence.
+
+        Verified on UE 5.8.4 (CL 58902052): without the target timeline open, add_spawnable_from_class returns a
+        zero-GUID proxy and leaves the inventory unchanged, while add_spawnable_from_instance with the class
+        default object creates the spawnable and its spawn track. Epic's instance tool wraps a sequence
+        extension deprecated since 5.5, so re-check this route after an engine upgrade.
+        """
         def ids():
             rows = self.seq("get_bindings", sequence=sequence)
             if not isinstance(rows, list):
@@ -223,6 +296,7 @@ class Editor:
                 raise RuntimeError("Binding inventory contains duplicate IDs; inspect before another write")
             return set(keys)
 
+        template_source = default_object_ref(actor_class_path)      # validate the path before any write
         before = ids()
         # Exceptions/timeouts are ambiguous: never repeat the write through another route.
         native = self.seq("add_spawnable_from_class", sequence=sequence, actor_class_path=actor_class_path)
@@ -242,16 +316,63 @@ class Editor:
                 raise RuntimeError("MCP returned an invalid binding for the focused sequence; background gap is unproven") from None
             if focused not in (None, "None") and not (isinstance(focused, dict) and focused.get("refPath")):
                 raise RuntimeError("Focused sequence is unknown; refusing an unproven fallback") from None
-            script = spawnable_script(sequence["refPath"], actor_class_path)
-            result = self.python(script, gap=(
-                "UE 5.8.4 MCP add_spawnable_from_class calls LevelSequenceEditorSubsystem and requires the target "
-                "timeline open; invalid proxy and unchanged inventory confirmed. The deprecated public sequence "
-                "extension is permitted only on the audited engine build, with its warning retained; no UI is opened."))
-            binding = valid_binding(result.get("binding") if isinstance(result, dict) else None, sequence)
+            binding = valid_binding(self.seq("add_spawnable_from_instance", sequence=sequence, obj=template_source), sequence)
         after = ids()
         if binding["bindingId"] in before or after != before | {binding["bindingId"]}:
             raise RuntimeError("Spawnable binding readback disagrees with creation; inspect partial work before retrying")
         return binding
+
+    def spawnable_template(self, sequence: dict[str, str], actor_class_path: str, claimed: set[str],
+                           limit: int = 64) -> dict[str, str]:
+        """The one unclaimed template object a background spawnable of this class left in the sequence.
+
+        Templates are <sequence>:MovieScene_0.Default__<Class>_<N>. No tool maps a binding to its template, so
+        this is only reliable while one builder creates the spawnables one at a time and claims each template.
+        """
+        cls = {"refPath": actor_class_path}
+        prefix = f"{sequence['refPath']}:MovieScene_0.{default_object_ref(actor_class_path)['refPath'].rsplit('.', 1)[-1]}_"
+        found = []
+        for index in range(limit):
+            candidate = {"refPath": f"{prefix}{index}"}
+            if candidate["refPath"] in claimed:
+                continue
+            try:
+                actual = self.call("ObjectTools", "get_class", instance=candidate)
+            except Exception:
+                # Names are handed out in order: the first gap after a hit ends the search; before any hit,
+                # tolerate a few holes left by deleted spawnables.
+                if found or index >= len(claimed) + 4:
+                    break
+                continue
+            if actual == cls:
+                found.append(candidate)
+        if len(found) != 1:
+            raise RuntimeError(f"Expected one new {short(cls)} template, found {len(found)}; set the lens in Sequencer instead")
+        claimed.add(found[0]["refPath"])
+        return found[0]
+
+    def set_template_lens(self, template: dict[str, str], *, focal: float | None = None, aperture: float | None = None,
+                          focus: float | None = None) -> dict[str, Any]:
+        """Static lens of a background spawnable camera: its template's CameraComponent, written and read back."""
+        component = {"refPath": template["refPath"] + ".CameraComponent"}
+        values: dict[str, Any] = {LENS_PROPERTIES[key]: float(value)
+                                  for key, value in (("focal", focal), ("aperture", aperture)) if value is not None}
+        if focus is not None:
+            values["focusSettings"] = {"focusMethod": "Manual", "manualFocusDistance": float(focus)}
+        if not values:
+            return {}
+        if self.call("ObjectTools", "set_properties", instance=component, values=json.dumps(values)) is not True:
+            raise RuntimeError(f"Lens write failed for {short(component)}")
+        actual = decoded(self.call("ObjectTools", "get_properties", instance=component, properties=sorted(values)))
+        settings = actual.get("focusSettings") or {}
+        got = {"focal": actual.get("currentFocalLength"), "aperture": actual.get("currentAperture"),
+               "focus": settings.get("manualFocusDistance"), "focus_method": settings.get("focusMethod")}
+        for key, want in (("focal", focal), ("aperture", aperture), ("focus", focus)):
+            if want is not None and (got[key] is None or abs(float(got[key]) - float(want)) > 1e-3):
+                raise RuntimeError(f"Lens readback differs for {key}: wanted {want}, read {got[key]}")
+        if focus is not None and got["focus_method"] != "Manual":
+            raise RuntimeError(f"Focus method readback is {got['focus_method']}, not Manual")
+        return {key: value for key, value in got.items() if value is not None}
 
     def transform_section(self, binding: dict[str, Any], current: dict[str, Any] | None = None) -> dict[str, str]:
         """The binding's transform section, created when missing.
@@ -302,6 +423,71 @@ class Editor:
             pitch, yaw, roll = (list(rotation) + [0.0])[:3]
             for channel, value in (("Rotation.Y", pitch), ("Rotation.Z", yaw), ("Rotation.X", roll)):
                 self.add_float_key(section, channel, frame, value, interpolation)
+
+    @staticmethod
+    def transform_rows(section: dict[str, str], frame: int, location: list[float] | None,
+                       rotation: list[float] | None, interpolation: str) -> list[list[Any]]:
+        """[section, channel, frame, value, interpolation] rows for add_float_keys; same channels as key_transform."""
+        rows: list[list[Any]] = []
+        if location is not None:
+            rows += [[section, f"Location.{axis}", int(frame), float(value), interpolation] for axis, value in zip("XYZ", location)]
+        if rotation is not None:
+            pitch, yaw, roll = (list(rotation) + [0.0])[:3]
+            rows += [[section, channel, int(frame), float(value), interpolation]
+                     for channel, value in (("Rotation.Y", pitch), ("Rotation.Z", yaw), ("Rotation.X", roll))]
+        return rows
+
+    def add_float_keys(self, rows: list[list[Any]], *, batch: bool = True) -> dict[str, Any]:
+        """Write many float keys. batch=True sends them in ProgrammaticToolset scripts (one round trip each).
+
+        A script that fails keeps the keys written before the failure and nothing is retried: read the channels
+        back before deciding what to do. A key is replaced per (channel, frame), so a clean rebuild is safe.
+        """
+        if not rows:
+            return {"keys": 0, "scripts": 0}
+        if not batch:
+            for section, channel, frame, value, interpolation in rows:
+                self.add_float_key(section, channel, frame, value, interpolation)
+            return {"keys": len(rows), "scripts": 0}
+        tool = self.client.resolve_toolset(KEY_TOOLS) + ".add_key_float"
+        scripts = 0
+        for start in range(0, len(rows), KEYS_PER_SCRIPT):
+            chunk = [[section["refPath"], channel, int(frame), float(value), interpolation]
+                     for section, channel, frame, value, interpolation in rows[start:start + KEYS_PER_SCRIPT]]
+            code = "\n".join([
+                "import json",
+                f"KEYS = json.loads({json.dumps(json.dumps(chunk))})",
+                f"TOOL = {json.dumps(tool)}",
+                "def run():",
+                "    for section, channel, frame, value, interpolation in KEYS:",
+                "        execute_tool(TOOL, json.dumps({'section': {'refPath': section}, 'channel_name': channel,",
+                "                                       'frame': frame, 'value': value, 'interpolation': interpolation}))",
+                "    return {'keys': len(KEYS)}",
+                "",
+            ])
+            try:
+                result = self.script(code)
+            except Exception as exc:
+                raise RuntimeError(f"Batched key script failed after {start} verified keys; keys of this script may be "
+                                   f"partly written. Read the channels back before retrying: {str(exc)[:300]}") from exc
+            if not isinstance(result, dict) or result.get("keys") != len(chunk):
+                raise RuntimeError(f"Batched key script returned {result!r}, expected {len(chunk)} keys; read the channels back")
+            scripts += 1
+        return {"keys": len(rows), "scripts": scripts}
+
+    def add_shot_section(self, track: dict[str, str], sub_sequence: dict[str, str], start_frame: int,
+                         end_frame: int) -> dict[str, str]:
+        """A shot/sub section playing sub_sequence over [start, end); the reference is written by ObjectTools."""
+        section = self.seq("add_section", track=track)
+        self.seq("set_section_range", section=section, start_frame=int(start_frame), end_frame=int(end_frame))
+        if self.call("ObjectTools", "set_properties", instance=section, values=json.dumps({"subSequence": sub_sequence})) is not True:
+            raise RuntimeError(f"Could not set the sub-sequence of {short(section)}")
+        actual = decoded(self.call("ObjectTools", "get_properties", instance=section, properties=["subSequence"]))
+        got = actual.get("subSequence") if isinstance(actual, dict) else None
+        got = got.get("refPath") if isinstance(got, dict) else got
+        if not isinstance(got, str) or got.split(".")[0] != sub_sequence["refPath"].split(".")[0]:
+            raise RuntimeError(f"Sub-sequence readback is {got!r}, expected {sub_sequence['refPath']}")
+        return section
 
     def bind_camera_cuts(self, sequence_path: str, cuts: list[tuple[dict, str]]) -> list[dict[str, Any]]:
         """[CINE.CameraCuts] 官方 MCP 完整绑定与回读；任何不确定结果停止后续写入。"""

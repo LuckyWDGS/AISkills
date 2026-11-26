@@ -7,6 +7,10 @@ BlueprintTools. Nothing is edited, compiled or saved.
 
     python scripts/blueprint_lint.py /Game/Gameplay/BP_Throwable --out <dir>
     python scripts/blueprint_lint.py /Game/Gameplay/BP_Throwable --inspect-dir <existing inspect output> --no-comments
+    python scripts/blueprint_lint.py /Game/Gameplay/BP_Throwable --out <dir> --no-frames    # no Remote Execution: MCP checks only
+
+When comment frames cannot be read (Remote Execution disabled), the report still covers layout,
+logging and variable categories and carries an annotations_unchecked warning instead of failing.
 
 Layout geometry is estimated by blueprint_geometry (the API has no node sizes), so treat
 counts as review pointers, not pixel-exact measurements. blueprint_layout.py fixes most of them.
@@ -253,15 +257,19 @@ def lint_annotations(snapshot: dict[str, Any], comments: list[dict[str, Any]],
                 if min(a[3], b[3]) > max(a[1], b[1]) and min(a[4], b[4]) > max(a[2], b[2]):
                     findings.append({"graph": gname, "rule": "frame_overlap", "severity": "warning",
                                      "message": f"comment frames overlap: {a[0]!r} and {b[0]!r}"})
-    for variable, category in categories.items():
-        if category in ("", "Default", "默认"):
-            findings.append({"graph": "", "rule": "variable_without_category", "severity": "warning", "nodes": [variable],
-                             "message": f"variable {variable} has no Chinese category group"})
-    return findings
+    return findings + lint_categories(categories)
+
+
+def lint_categories(categories: dict[str, str]) -> list[dict[str, Any]]:
+    """Variable categories come from MCP alone, so they are checked even when comment frames cannot be read."""
+    return [{"graph": "", "rule": "variable_without_category", "severity": "warning", "nodes": [variable],
+             "message": f"variable {variable} has no Chinese category group"}
+            for variable, category in categories.items() if category in ("", "Default", "默认")]
 
 
 def lint(snapshot: dict[str, Any], *, comments: list[dict[str, Any]] | None = None,
-         categories: dict[str, str] | None = None, exec_types: set[str] | None = None) -> dict[str, Any]:
+         categories: dict[str, str] | None = None, exec_types: set[str] | None = None,
+         comments_error: str | None = None) -> dict[str, Any]:
     exec_types = exec_types or EXEC_TYPES
     analysis = analyze_snapshot(snapshot, exec_types)
     findings = lint_layout(snapshot, analysis, exec_types) + lint_debug_and_logging(snapshot)
@@ -271,12 +279,20 @@ def lint(snapshot: dict[str, Any], *, comments: list[dict[str, Any]] | None = No
                          "diagnostics": analysis["diagnostics"]})
     if comments is not None:
         findings += lint_annotations(snapshot, comments, categories or {})
+    else:
+        findings += lint_categories(categories or {})
+        if comments_error:
+            # Comment frames need Epic Python Remote Execution; report the gap instead of failing the whole lint.
+            findings.append({"graph": "", "rule": "annotations_unchecked", "severity": "warning",
+                             "message": "comment frames were not read, so function/module frame coverage is unverified: "
+                                        + comments_error})
     counts = {level: sum(1 for item in findings if item["severity"] == level) for level in ("warning", "info")}
     return {
         "tool": "blueprint_lint",
         "schema_version": SCHEMA_VERSION,
         "blueprint": ref_path(snapshot["blueprint"]),
-        "checked": {"layout": True, "debug_and_logging": True, "annotations": comments is not None},
+        "checked": {"layout": True, "debug_and_logging": True, "annotations": comments is not None,
+                    "categories": categories is not None},
         "summary": {**counts, "graphs": len(snapshot["graphs"])},
         "findings": findings,
         "passed": counts["warning"] == 0,
@@ -381,6 +397,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True, help="Output directory (inspection plus lint.json/lint.md)")
     parser.add_argument("--inspect-dir", type=Path, help="Reuse an inspect_blueprint.py output instead of capturing")
     parser.add_argument("--no-comments", action="store_true", help="Skip the comment-frame and category checks")
+    parser.add_argument("--no-frames", action="store_true",
+                        help="Skip only the comment-frame read (it needs Python Remote Execution); categories are still checked over MCP")
     parser.add_argument("--project", default=os.environ.get("UE_MCP_PROJECT"))
     parser.add_argument("--strict", action="store_true", help="Exit 1 when any warning remains")
     args = parser.parse_args(argv)
@@ -406,11 +424,16 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"Invalid inspection evidence: {exc}", file=sys.stderr)
         return 2
-    comments = categories = None
+    comments = categories = comments_error = None
     if not args.no_comments:
-        comments = read_comments(args.blueprint, args.project)
         categories = read_categories(args.blueprint, list(snapshot.get("variables") or []), args.project)
-    report = lint(snapshot, comments=comments, categories=categories)
+        if not args.no_frames:
+            try:
+                comments = read_comments(args.blueprint, args.project)
+            except RuntimeError as exc:
+                # Usually Remote Execution is disabled in the project. Layout, logging and categories still stand.
+                comments_error = str(exc)
+    report = lint(snapshot, comments=comments, categories=categories, comments_error=comments_error)
     args.out.mkdir(parents=True, exist_ok=True)
     if comments is not None:
         (args.out / "annotations.json").write_text(json.dumps(comments, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

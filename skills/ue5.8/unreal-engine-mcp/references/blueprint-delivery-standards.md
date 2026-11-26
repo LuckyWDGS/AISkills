@@ -206,7 +206,13 @@ categories without editing or saving, and reports:
 | `debug_draw`, `screen_print`, `no_logging` | debug presentation left in, screen prints, no log path |
 | `function_without_description`, `entry_without_frame` | missing Chinese function or module frame |
 | `frame_not_chinese`, `frame_without_module_id`, `frame_title_too_long`, `frame_overlap` | frame quality |
-| `variable_without_category` | variable left in the default category |
+| `variable_without_category` | variable left in the default category (read over MCP, checked even without frames) |
+| `annotations_unchecked` | comment frames could not be read, usually because Python Remote Execution is off; frame coverage is unverified |
+
+The lint never fails with a traceback because frames are unreadable: it reports
+`annotations_unchecked` as a warning, so `--strict` still exits 1 and the handoff must say that
+frame coverage was not verified. `--no-frames` skips the frame read deliberately (categories
+are still checked); use it only when the user has accepted delivery without frame verification.
 
 Geometry is estimated by `blueprint_geometry.py` from pins, default-value widgets
 and titles (the API has no node sizes), so treat layout counts as pointers to
