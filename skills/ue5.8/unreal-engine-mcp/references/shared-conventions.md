@@ -44,7 +44,8 @@ domain-specific details.
 ## Preflight for a session
 
 Three facts decide how a task runs; read them once, before the first write, and say what you
-found. None of them is a reason to change a setting without the user's consent.
+found: `python scripts/builtin_mcp.py preflight` prints them (read-only). None of them is a
+reason to change a setting without the user's consent.
 
 - **Is the MCP server up?** The plugin can be enabled while `bAutoStartServer` is false
   (its default): the editor then registers every toolset and listens on nothing.
@@ -61,6 +62,13 @@ found. None of them is a reason to change a setting without the user's consent.
   Enabling it is a saved project setting ([Epic Python Remote Execution](official-python-remote.md)).
 - **Is the editor throttled in the background?** `bThrottleCPUWhenNotForeground` makes every
   call take ~0.33 s instead of ~0.02 s ([call cost](builtin-mcp.md#schema-cache-and-call-cost)).
+  Changing it through `ConfigSettingsToolset` is written to the user's global editor settings
+  at once and survives a crash; every `SetSectionProperties` call is a saved change.
+
+Epic ships its own agent skills inside the editor. `AgentSkillToolset.ListSkills` /
+`GetSkills` return them (Blueprint basics, material basics, eight Niagara skills, several PCG
+skills on UE 5.8.4; none for Sequencer). Read the one for the domain before a first task there
+and prefer it where it disagrees with an older note here; it assumes an English editor.
 
 Also note the editor language. In a non-English editor the Blueprint node catalog is
 localized, which disables Epic's graph DSL
@@ -79,6 +87,14 @@ localized, which disables Epic's graph DSL
 - Record a baseline before the first write (asset list and folder list under `/Game`, current
   level and its dirty state, actor count, open asset editors) and keep it in the session
   directory.
+- **Anything that can crash the editor runs in a disposable project**, never in the user's:
+  opening or evaluating a sequence with experimental tracks, new property paths, untested
+  spawnables. A blank `.uproject` with the needed toolset plugins, started with
+  `-ModelContextProtocolStartServer -ModelContextProtocolPort=8001` and reached through
+  `UNREAL_MCP_URL`, is enough. Build and read in the user's project; experiment elsewhere.
+- The editor autosaves unsaved assets to `Saved/Autosaves/Game/...` and lists them in
+  `Saved/Autosaves/PackageRestoreData.json`. Cleanup includes those copies and entries (with the
+  editor closed), or the next launch offers to restore deleted test assets.
 - Do not save test assets unless the task needs them on disk. Delete assets first (a master
   before the sequences it plays), then the temporary root, then compare with the baseline in
   the editor and on disk. Report every other change made to the project: config edits,

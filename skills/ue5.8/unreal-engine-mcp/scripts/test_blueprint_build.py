@@ -1,0 +1,165 @@
+"""blueprint_build: spec validation, type resolution, wiring with two-sided readback, and the session preflight notes."""
+
+import unittest
+from unittest.mock import Mock
+
+import blueprint_build as bb
+from ue_mcp import preflight as pf
+
+BP = "/Game/T/BP_T.BP_T"
+SPEC = {"blueprint": "/Game/T/BP_T", "graph": "DebugLog",
+        "nodes": [{"id": "entry", "entry": True},
+                  {"id": "branch", "type": "分支", "pos": [300, 0]},
+                  {"id": "print", "type_id": "开发|PrintString", "pos": [600, 0], "values": {"bPrintToScreen": "false"}}],
+        "wires": [["entry.then", "branch.execute"], ["branch.then", "print.execute"], ["entry.Message", "print.InString"]]}
+
+
+def rules(findings):
+    return {f["rule"] for f in findings}
+
+
+class FakeEditor:
+    """Just enough of BlueprintTools: nodes with pins, connect_pins updating both ends, set_pin_value."""
+
+    def __init__(self, *, drop_back_link=False, catalog=None):
+        self.catalog = catalog or ["工具|流程控制|分支", "类|PCG分支设置|获取OutputtoB"]
+        self.drop_back_link, self.calls, self.count = drop_back_link, [], 0
+        self.nodes = {"K2Node_FunctionEntry_0": self.node("K2Node_FunctionEntry_0", [], ["then", "Message"])}
+
+    def node(self, name, inputs, outputs):
+        ref = {"refPath": f"{BP}:DebugLog.{name}"}
+        pin = lambda n, d, i: {"name": n, "value": "", "pin_id": {"node": ref, "direction": d, "index_id": i}, "connected_pins": []}  # noqa: E731
+        return {"node": ref, "input_pins": [pin(n, "EGPD_Input", i) for i, n in enumerate(inputs)],
+                "output_pins": [pin(n, "EGPD_Output", i) for i, n in enumerate(outputs)]}
+
+    def pin(self, pin_id):
+        row = self.nodes[pin_id["node"]["refPath"].rsplit(".", 1)[-1]]
+        pins = row["output_pins"] if pin_id["direction"] == "EGPD_Output" else row["input_pins"]
+        return pins[pin_id["index_id"]]
+
+    def call_resolved_tool(self, toolset, tool, args):
+        self.calls.append(tool)
+        if tool == "get_graph":
+            return {"refPath": f"{BP}:DebugLog"}
+        if tool == "find_nodes":
+            return [row["node"] for row in self.nodes.values()]
+        if tool == "find_node_types":
+            return [c for c in self.catalog if args["type_id_filter"] in c]
+        if tool == "create_node":
+            self.count += 1
+            shape = (["execute", "Condition"], ["then", "else"]) if "分支" in args["type_id"] else \
+                    (["execute", "InString", "bPrintToScreen"], ["then"])
+            name = f"K2Node_{self.count}"
+            self.nodes[name] = self.node(name, *shape)
+            return self.nodes[name]["node"]
+        if tool == "get_node_infos":
+            return [self.nodes[ref["refPath"].rsplit(".", 1)[-1]] for ref in args["nodes"]]
+        if tool == "set_pin_value":
+            self.pin(args["pin"])["value"] = args["value"]
+            return None
+        if tool == "connect_pins":
+            self.pin(args["output_pin"])["connected_pins"].append(args["input_pin"])
+            if not self.drop_back_link:
+                self.pin(args["input_pin"])["connected_pins"].append(args["output_pin"])
+            return None
+        if tool == "compile_blueprint":
+            return None
+        raise AssertionError(tool)
+
+
+def builder(fake):
+    b = bb.Builder.__new__(bb.Builder)
+    b.client, b.unwrap, b.steps = fake, (lambda value: value), []
+    return b
+
+
+class SpecTests(unittest.TestCase):
+    def test_valid_spec_has_no_findings(self):
+        self.assertEqual(bb.validate(SPEC), [])
+
+    def test_shape_problems_are_found_offline(self):
+        bad = {"blueprint": "BP_T", "nodes": [{"id": "a", "type": "X", "type_id": "Y"}, {"id": "a", "pos": [1]}],
+               "wires": [["a.then", "ghost.execute"], ["a", "a.b"], ["a.then", "ghost.execute"]]}
+        self.assertTrue({"target", "node_id", "node_kind", "pos", "wire"} <= rules(bb.validate(bad)))
+
+    def test_type_must_match_exactly_one_catalog_entry(self):
+        catalog = ["工具|流程控制|分支", "类|PCG分支设置|获取OutputtoB", "工具|Casting|CastToBranch"]
+        self.assertEqual(bb.pick_type(catalog, "分支"), "工具|流程控制|分支")
+        self.assertEqual(bb.pick_type(catalog, "工具|Casting|CastToBranch"), "工具|Casting|CastToBranch")
+        for wanted in ("Branch", "Set"):                               # no exact last segment: never a guess
+            with self.subTest(wanted=wanted), self.assertRaisesRegex(RuntimeError, "exact type_id"):
+                bb.pick_type(catalog + ["A|Set", "B|Set"], wanted)
+
+
+class BuildTests(unittest.TestCase):
+    def test_nodes_values_wires_and_compile(self):
+        fake = FakeEditor()
+        report = builder(fake).build(SPEC)
+        self.assertEqual(report["created"], ["K2Node_1", "K2Node_2"])
+        self.assertEqual(report["nodes"]["branch"]["type_id"], "工具|流程控制|分支")
+        self.assertEqual([w["ok"] for w in report["wires"]], [True, True, True])
+        self.assertEqual(report["values"], [{"pin": "print.bPrintToScreen", "value": "false", "readback": "false"}])
+        self.assertEqual(fake.calls.count("connect_pins"), 3)
+        self.assertEqual(fake.calls[-1], "compile_blueprint")
+
+    def test_one_sided_link_fails_readback_and_does_not_compile(self):
+        fake = FakeEditor(drop_back_link=True)
+        with self.assertRaisesRegex(RuntimeError, "wire readback failed"):
+            builder(fake).build(SPEC)
+        self.assertNotIn("compile_blueprint", fake.calls)
+
+    def test_unknown_pin_lists_the_real_pin_names(self):
+        spec = {**SPEC, "wires": [["entry.Then2", "branch.execute"]]}
+        with self.assertRaisesRegex(RuntimeError, "it has: then, Message"):
+            builder(FakeEditor()).build(spec)
+
+    def test_ambiguous_type_stops_before_creating_that_node(self):
+        fake = FakeEditor(catalog=["A|分支", "B|分支"])
+        with self.assertRaisesRegex(RuntimeError, "matches 2 node types"):
+            builder(fake).build(SPEC)
+        self.assertNotIn("create_node", fake.calls)
+
+
+class PreflightTests(unittest.TestCase):
+    def client(self, *, throttle=True, remote=False, log=("LogInit: Using OS detected language (zh-CN).",), settings=True):
+        client = Mock()
+
+        def call(toolset, tool, args):
+            if tool == "IsPIERunning":
+                return False
+            if toolset == "ConfigSettingsToolset":
+                if not settings:
+                    raise RuntimeError("toolset not found")
+                return {"bThrottleCPUWhenNotForeground": throttle} if args["sectionName"] == "EditorPerformanceSettings" else \
+                       {"bRemoteExecution": remote, "remoteExecutionMulticastBindAddress": "127.0.0.1", "remoteExecutionMulticastTtl": 0}
+            return list(log)
+        client.call_resolved_tool.side_effect = call
+        return client
+
+    def test_reports_the_three_facts_and_says_what_they_cost(self):
+        report = pf.preflight(self.client())
+        self.assertEqual((report["pie_running"], report["background_throttle"], report["editor_language"]), (False, True, "zh-CN"))
+        self.assertFalse(report["remote_execution"]["bRemoteExecution"])
+        text = " ".join(report["notes"])
+        for phrase in ("0.33 s", "annotations_unchecked", "graph DSL"):
+            self.assertIn(phrase, text)
+
+    def test_a_quiet_report_when_nothing_is_in_the_way(self):
+        report = pf.preflight(self.client(throttle=False, remote=True, log=("LogInit: Using OS detected language (en-US).",)))
+        self.assertEqual(report["notes"], [])
+
+    def test_missing_settings_toolset_is_unknown_not_a_failure(self):
+        report = pf.preflight(self.client(settings=False, log=()))
+        self.assertIsNone(report["background_throttle"])
+        self.assertIsNone(report["remote_execution"])
+        self.assertEqual(len(report["notes"]), 3)
+
+    def test_preflight_only_reads(self):
+        client = self.client()
+        pf.preflight(client)
+        tools = {c.args[1] for c in client.call_resolved_tool.call_args_list}
+        self.assertEqual(tools, {"IsPIERunning", "GetSectionPropertyValues", "GetLogEntries"})
+
+
+if __name__ == "__main__":
+    unittest.main()

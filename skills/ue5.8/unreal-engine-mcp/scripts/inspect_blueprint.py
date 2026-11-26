@@ -331,7 +331,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("blueprint", help="Absolute Blueprint package or object path")
     parser.add_argument("--out", required=True, type=Path, help="New or empty local output directory")
-    parser.add_argument("--url", default=DEFAULT_URL)
+    parser.add_argument("--url", default=os.environ.get("UNREAL_MCP_URL", DEFAULT_URL),
+                        help="MCP endpoint; env UNREAL_MCP_URL (a second editor usually serves http://127.0.0.1:8001/mcp)")
     parser.add_argument("--protocol", default=DEFAULT_PROTOCOL)
     parser.add_argument("--timeout", type=float, default=30)
     parser.add_argument("--batch-size", type=int, default=100)

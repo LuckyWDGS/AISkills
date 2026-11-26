@@ -38,6 +38,12 @@ def main(argv: list[str] | None = None) -> int:
     for item in (asset, viewport):
         item.add_argument("--out-dir", required=True)
         item.add_argument("--name", help="File stem; default derived from the asset path or 'viewport'")
+    argv = list(sys.argv[1:] if argv is None else argv)
+    for index, token in enumerate(argv[:-1]):
+        # argparse reads "--pose -800,-600,..." as a missing value followed by an unknown option; join them.
+        if token == "--pose" and re.fullmatch(r"-?\d[\d.]*(,-?\d[\d.]*){5}", argv[index + 1]):
+            argv[index:index + 2] = [f"--pose={argv[index + 1]}"]
+            break
     args = parser.parse_args(argv)
 
     asset_path = getattr(args, "asset_path", "")

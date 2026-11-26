@@ -74,7 +74,8 @@ def main() -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--url", default=DEFAULT_URL)
+    parser.add_argument("--url", default=os.environ.get("UNREAL_MCP_URL", DEFAULT_URL),
+                        help="MCP endpoint; env UNREAL_MCP_URL (a second editor usually serves http://127.0.0.1:8001/mcp)")
     parser.add_argument("--protocol", default=DEFAULT_PROTOCOL)
     parser.add_argument("--timeout", type=float, default=30.0)
     parser.add_argument("--json", action="store_true", help="Print the complete MCP result as JSON")
@@ -88,6 +89,7 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("status", help="Initialize a session and print server capabilities")
     sub.add_parser("ensure", help="Check official MCP; show native startup guidance if unavailable")
+    sub.add_parser("preflight", help="Read-only session facts: background throttle, Python Remote Execution, PIE, editor language")
     sub.add_parser("list-tools", help="List top-level MCP tools")
     sub.add_parser("list-resources", help="List MCP resources")
     sub.add_parser("list-toolsets", help="List discoverable Unreal toolsets")
@@ -126,6 +128,9 @@ def main() -> int:
                 "session": "reused" if client.session_reused else "new",
                 "editor": {**client.editor_owner(), "current_level": _current_level(client)},
             }
+        elif args.command == "preflight":
+            from .preflight import preflight
+            value = {"editor": {**client.editor_owner(), "current_level": _current_level(client)}, **preflight(client)}
         elif args.command == "list-tools":
             value = {"tools": client.list_tools()}
         elif args.command == "list-resources":

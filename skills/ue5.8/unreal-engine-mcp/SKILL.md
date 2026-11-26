@@ -79,6 +79,7 @@ Discovery rules:
 
 ```powershell
 python scripts/builtin_mcp.py status                 # includes the serving editor's project and level
+python scripts/builtin_mcp.py preflight              # read-only: background throttle, Remote Execution, PIE, editor language
 python scripts/builtin_mcp.py ensure
 python scripts/builtin_mcp.py list-toolsets
 python scripts/builtin_mcp.py describe-toolset MaterialTools --brief
@@ -90,6 +91,7 @@ python scripts/builtin_mcp.py batch <session>/steps.jsonl --dry-run   # validate
 python scripts/python_remote.py --project <ProjectName> exec --file <session>/probe.py
 python scripts/builtin_mcp.py --out <session>/niagara-schema.json describe-tool NiagaraToolset_System GetEmitterData
 python scripts/capture.py viewport --pose x,y,z,pitch,yaw,roll --frames 3 --out-dir <session>/captures   # never moves the user's camera
+python scripts/blueprint_build.py <session>/graph.json --write --project <ProjectName> --out <session>/build   # nodes + values + wires + readback + compile
 python scripts/capture.py asset /Game/M/M_X --out-dir <session>/captures   # editor thumbnail
 python scripts/live_smoke.py --project <ProjectName> --out <session>/smoke.json   # sampled reads; retain evidence and separate collected/skipped from passes
 python scripts/live_smoke.py --project <ProjectName> --write   # plus the write paths in /Game/CodexTemp/LiveSmokeWrite, deleted afterwards (~4 min)
@@ -133,7 +135,9 @@ box (`ModelContextProtocol.StopServer` stops it); ask them to, do not type it
 yourself. The setting lives in `EditorPerProjectUserSettings`
 ([preflight](references/shared-conventions.md#preflight-for-a-session)). `ensure` only checks
 the endpoint and explains these routes; it never starts or relaunches an editor.
-Only one editor can own port 8000. `status` reports the listening process's
+Only one editor can own port 8000; a second editor is started with
+`-ModelContextProtocolPort=8001` and every script reaches it through
+`UNREAL_MCP_URL=http://127.0.0.1:8001/mcp` (or `--url`). `status` reports the listening process's
 `.uproject`, engine version and current level; on a multi-editor host pass
 `--expect-project <name-or-absolute.uproject>` (or set `UE_MCP_PROJECT`) so every command refuses an
 endpoint served by another project, and pass `--project` to `python_remote.py`.
@@ -230,7 +234,12 @@ For a gameplay feature, follow [Blueprint delivery standards](references/bluepri
    Route visuals through `unreal-material-artist` / `niagara-vfx-artist`.
 3. Build the `bDebugLog` + `DebugLog` log path first and log state transitions
    and failure branches; diagnose from `LogsToolset.GetLogEntries` before guessing.
-4. Inspect a named graph with `scripts/blueprint_normalize.py <asset> --graph <name>`
+4. Author a graph with `scripts/blueprint_build.py`: a JSON spec of nodes, pin
+   values and wires becomes `create_node` / `set_pin_value` / `connect_pins`
+   calls with two-sided wire readback and one compile. It works in any editor
+   language, unlike Epic's graph DSL
+   ([authoring](references/blueprint-programming-mcp.md#graph-builder)).
+   Inspect a named graph with `scripts/blueprint_normalize.py <asset> --graph <name>`
    and `scripts/blueprint_layout.py <asset> --graph <name>` first. Apply only
    justified edits within the authorized scope, with a project guard and backup
    or candidate. Normalize preserves unproven variable owner/Target/local scope;

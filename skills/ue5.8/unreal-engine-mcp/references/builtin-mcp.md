@@ -80,10 +80,15 @@ python scripts/builtin_mcp.py call GetSectionPropertyValues --toolset ConfigSett
 ```
 
 Before a job of more than a few dozen calls, tell the user what the preference
-costs and, with their consent, set it to false through `SetSectionProperties`
-(in memory: do not call `SaveSection`), then set it back and read it back when
-the job ends, also after a failure. Never change it silently, and never leave
-it changed.
+costs and, with their consent, set it to false through `SetSectionProperties`,
+then set it back and read it back when the job ends, also after a failure.
+`SetSectionProperties` is not an in-memory change: it rewrites the user's global
+`EditorSettings.ini` within a second, with no `SaveSection` call (measured), and
+that file is shared by every project of the engine version. An editor crash or a
+killed job therefore leaves the preference off. Record the original value in a
+file before changing it, restore from that record at the next opportunity, and
+check the ini after any crash. Never change it silently, and never leave it
+changed. The same holds for every `SetSectionProperties` write: treat it as saved.
 
 A fresh CLI `call` needs six requests (initialize, initialized, `tools/list`,
 `list_toolsets`, the call, close): ~2 s while throttled. The CLI therefore keeps
@@ -179,6 +184,12 @@ compilation and can block past the client timeout; call them separately with a
 bounded timeout rather than inside a batch.
 
 ## Observed inventory
+
+The 2026-11-25 live check of UE 5.8.4 with `AllToolsets` enabled listed **52 toolsets / 830
+tools** (SequencerTools 140, SequencerControlRigTools 72, BlueprintTools 53, NiagaraToolset_System
+46, ControlRigTools 44, PCGToolset 30, UMGToolSet 23). `SequencerAnimMixerToolset`, `MVVMToolset`
+and `LiveCodingToolset` are separate official plugins that `AllToolsets` does not enable. The
+figures below are from earlier audits of smaller plugin sets.
 
 The 2026-10-28 live UE 5.8.4 audit enabled `ModelContextProtocol`, `EditorToolset`,
 `NiagaraToolsets` and `ConfigSettingsToolset` in one Blueprint project. It exposed

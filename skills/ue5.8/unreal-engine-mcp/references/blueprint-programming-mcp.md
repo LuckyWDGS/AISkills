@@ -56,7 +56,7 @@ returned without error and was read back (`list_variables`, `get_variable_catego
 | Component events | `list_component_events(component)`, `add_component_bound_event(component, event_name, graph)` | not run live |
 | Dispatchers | `add_event_dispatcher(blueprint, name)`; bind with `get/set_create_event_function`, `list_compatible_event_functions` | creation run live, binding not |
 | Read one chain | `get_connected_subgraph(node)` | every node reachable from an event; cheaper than `find_nodes` + `get_node_infos` on a large EventGraph |
-| Nodes and wires | `create_node`, `connect_pins`, `set_pin_value`, `get_pin_value`, `add_node_pin`, `delete_node` | not run in this check; discover `type_id` and pin names on this graph first (below) |
+| Nodes and wires | `create_node`, `connect_pins`, `set_pin_value`, `get_pin_value`, `add_node_pin`, `delete_node` | run live through `blueprint_build.py` (below); `get_pin_value`, `add_node_pin`, `delete_node` not run |
 | Compile | `compile_blueprint(blueprint, warnings_as_errors)` | then read `LogBlueprint` through `LogsToolset.GetLogEntries` |
 
 Order that avoids rework: asset, variables with their categories, functions and parameters,
@@ -69,6 +69,38 @@ In a localized editor node `type_id`s are localized: category segments are trans
 titles are not (`开发|PrintString`, `工具|流程控制|分支`). Search with `find_node_types` by an
 untranslated fragment (`PrintString`) or the localized title (`分支`), never by the English UI
 label (`Print String` and `Branch` return nothing useful), and use the returned string verbatim.
+
+### Graph builder
+
+`scripts/blueprint_build.py` turns a JSON spec into one graph: it resolves node types, creates
+the nodes at the given positions, sets pin values, connects the wires, reads every wire back
+from both ends and compiles once. Live run on UE 5.8.4 in a Chinese editor: a function with a
+variable getter, a Branch and a PrintString (3 created nodes, 2 pin values, 4 wires) took 17
+calls, and `blueprint_lint.py --no-frames` passed on the result.
+
+```json
+{"blueprint": "/Game/Gameplay/BP_Feature", "graph": "DebugLog",
+ "nodes": [{"id": "entry", "entry": true},
+           {"id": "flag", "type_id": "变量|功能|调试|获取DebugLog", "pos": [120, 180]},
+           {"id": "branch", "type": "分支", "pos": [320, 0]},
+           {"id": "print", "type": "PrintString", "pos": [620, 0], "values": {"bPrintToScreen": "false", "bPrintToLog": "true"}}],
+ "wires": [["entry.then", "branch.execute"], ["flag.bDebugLog", "branch.Condition"],
+           ["branch.then", "print.execute"], ["entry.Message", "print.InString"]]}
+```
+
+- A node is `entry` (the graph's entry node), `event` (override or custom event, event graphs),
+  `node` (an existing node's object name), or a created `type` / `type_id`. `type` must equal
+  exactly one catalog entry's last segment; otherwise the tool stops and lists the candidates.
+  `blueprint_build.py find <asset> --graph <name> --filter <text>` lists type ids.
+- Wires are `["<id>.<output pin>", "<id>.<input pin>"]` with the pins' internal names (`then`,
+  `execute`, `Condition`, `InString`), which stay English in a localized editor. A wrong pin
+  name stops the build and prints the node's real pin names.
+- Lay the nodes out in the spec: execution left to right on one row, data nodes below and to
+  the left of their consumer ([layout rules](blueprint-delivery-standards.md#4-readable-graph-layout)).
+- Nothing is saved, and nothing is rolled back: a failed step leaves the nodes already created.
+  Read `build-report.json`, remove partial nodes (`delete_node`) and fix the spec before retrying.
+- It does not create comment frames (those need Python Remote Execution) or variables and
+  functions (use the tools in the table above first).
 
 ## Graph edits
 
