@@ -15,7 +15,9 @@ SPEC = {"blueprint": "/Game/T/BP_T", "graph": "DebugLog",
 
 
 TINT = "外观|SetColorandOpacity"
-TINT_CATALOG = [TINT, TINT, TINT, "按钮|外观|SetColorandOpacity", "工具|流程控制|分支"]
+LOOP = "Utilities|Array|ForEachLoop"
+TINT_CATALOG = [TINT, TINT, TINT, "按钮|外观|SetColorandOpacity", "工具|流程控制|分支", LOOP, LOOP,
+                "工具|运算符|等于（==）", "事件分发器|创建事件", "默认|BindEventtoOnSlotClicked"]
 
 
 def tint_spec(*nodes):
@@ -33,10 +35,11 @@ class FakeEditor:
     # One function declared on three classes, as the UE 5.8.4 zh-CN catalog lists it; create_node without a class
     # takes the first owner, a class that does not own it fails (both measured live).
     OWNERS = {TINT: ["/Script/UMG.UserWidget", "/Script/UMG.Image", "/Script/UMG.TextBlock"]}
+    TARGETED = {TINT}                                       # ForEachLoop and struct nodes are listed twice, no self pin
 
     def __init__(self, *, drop_back_link=False, catalog=None):
         self.catalog = catalog or ["工具|流程控制|分支", "类|PCG分支设置|获取OutputtoB"]
-        self.drop_back_link, self.calls, self.count, self.created = drop_back_link, [], 0, []
+        self.drop_back_link, self.calls, self.count, self.created, self.bound, self.moved = drop_back_link, [], 0, [], {}, {}
         self.nodes = {"K2Node_FunctionEntry_0": self.node("K2Node_FunctionEntry_0", [], ["then", "Message"])}
 
     def node(self, name, inputs, outputs):
@@ -68,19 +71,52 @@ class FakeEditor:
             self.count += 1
             shape = (["execute", "Condition"], ["then", "else"]) if "分支" in args["type_id"] else \
                     (["execute", "self", "InColorAndOpacity"], ["then"]) if owner else \
+                    (["execute", "Array"], ["LoopBody", "Array Element"]) if "ForEachLoop" in args["type_id"] else \
+                    (["A", "B"], ["ReturnValue"]) if "运算符" in args["type_id"] else \
+                    ([], ["OutputDelegate"]) if "创建事件" in args["type_id"] else \
+                    (["execute", "Class"], ["then", "ReturnValue"]) if "创建控件" in args["type_id"] else \
+                    (["[0]"], ["Array"]) if "创建数组" in args["type_id"] else \
+                    (["execute", "self", "Delegate"], ["then"]) if "BindEvent" in args["type_id"] else \
                     (["execute", "InString", "bPrintToScreen"], ["then"])
             name = f"K2Node_{self.count}"
             self.nodes[name] = self.node(name, *shape)
+            if "运算符" in args["type_id"]:
+                for pin in self.nodes[name]["input_pins"]:
+                    pin["wildcard"] = True
             if owner:
                 self.nodes[name]["input_pins"][1]["type_id"] = f"{owner.rsplit('.', 1)[-1]} 对象引用"
             self.created.append(args)
             return self.nodes[name]["node"]
         if tool == "get_node_infos":
             return [self.nodes[ref["refPath"].rsplit(".", 1)[-1]] for ref in args["nodes"]]
+        if tool == "get_node_type_pins":
+            return {"input_pins": [{"name": "execute"}] + ([{"name": "self"}] if args["type_id"] in self.TARGETED else [])}
         if tool == "set_pin_value":
-            self.pin(args["pin"])["value"] = args["value"]
+            pin = self.pin(args["pin"])
+            if pin.get("wildcard") and not pin["connected_pins"]:
+                raise RuntimeError(f"Could not set value {args['value']!r} on pin {pin['name']}.")
+            pin["value"] = args["value"]
             return None
+        if tool == "set_create_event_function":
+            delegate = self.nodes[args["node"]["refPath"].rsplit(".", 1)[-1]]["output_pins"][0]
+            if not delegate["connected_pins"]:
+                raise RuntimeError("Connect the OutputDelegate pin to a delegate input pin first.")
+            self.bound[args["node"]["refPath"]] = args["function_name"]
+            return None
+        if tool == "set_node_position":
+            self.moved[args["node"]["refPath"].rsplit(".", 1)[-1]] = (args["pos"]["x"], args["pos"]["y"])
+            return None
+        if tool == "add_node_pin":
+            row = self.nodes[args["node"]["refPath"].rsplit(".", 1)[-1]]
+            index = len(row["input_pins"])
+            row["input_pins"].append({"name": f"[{index}]", "value": "", "connected_pins": [],
+                                      "pin_id": {"node": row["node"], "direction": "EGPD_Input", "index_id": index}})
+            return row["input_pins"][-1]["pin_id"]
+        if tool == "get_create_event_function":
+            return self.bound.get(args["node"]["refPath"], "")
         if tool == "connect_pins":
+            for pin in self.nodes[args["input_pin"]["node"]["refPath"].rsplit(".", 1)[-1]]["input_pins"]:
+                pin["wildcard"] = False                     # one wire gives a promotable operator its type
             self.pin(args["output_pin"])["connected_pins"].append(args["input_pin"])
             if not self.drop_back_link:
                 self.pin(args["input_pin"])["connected_pins"].append(args["output_pin"])
@@ -113,14 +149,11 @@ class SpecTests(unittest.TestCase):
             with self.subTest(wanted=wanted), self.assertRaisesRegex(RuntimeError, "exact type_id"):
                 bb.pick_type(catalog + ["A|Set", "B|Set"], wanted)
 
-    def test_one_id_on_several_classes_needs_declaring_class(self):
-        shared = [TINT, TINT, TINT]
-        with self.assertRaisesRegex(RuntimeError, "3 node types share .* add declaring_class"):
-            bb.pick_type(shared, "SetColorandOpacity")
-        self.assertEqual(bb.pick_type(shared, "SetColorandOpacity", "/Script/UMG.Image"), TINT)
-        # A different id with the same last segment is still a different function: declaring_class does not choose.
+    def test_a_repeated_id_is_one_type_to_pick_type(self):
+        self.assertEqual(bb.pick_type([TINT, TINT, TINT], "SetColorandOpacity"), TINT)
+        # A different id with the same last segment is still a different function.
         with self.assertRaisesRegex(RuntimeError, "matches 2 node types"):
-            bb.pick_type(TINT_CATALOG, "SetColorandOpacity", "/Script/UMG.Image")
+            bb.pick_type(TINT_CATALOG, "SetColorandOpacity")
 
     def test_declaring_class_shape(self):
         good = {"id": "t", "type_id": TINT, "declaring_class": "/Script/UMG.Image"}
@@ -188,6 +221,69 @@ class BuildTests(unittest.TestCase):
         fake = FakeEditor(catalog=TINT_CATALOG)
         with self.assertRaisesRegex(RuntimeError, "does not exist"):
             builder(fake).build(tint_spec({"id": "tint", "type_id": TINT, "declaring_class": "/Script/UMG.Spacer"}))
+
+    def test_shared_type_without_class_through_type_also_stops(self):
+        fake = FakeEditor(catalog=TINT_CATALOG)
+        with self.assertRaisesRegex(RuntimeError, "3 node types share"):
+            builder(fake).build(tint_spec({"id": "tint", "type": "外观|SetColorandOpacity"}))
+        self.assertNotIn("create_node", fake.calls)
+
+    def test_a_repeated_macro_is_created_with_a_note(self):
+        fake = FakeEditor(catalog=TINT_CATALOG)
+        spec = {"blueprint": "/Game/T/BP_T", "graph": "DebugLog",
+                "nodes": [{"id": "entry", "entry": True}, {"id": "loop", "type": "ForEachLoop"}], "wires": []}
+        report = builder(fake).build(spec)
+        self.assertEqual(report["nodes"]["loop"]["type_id"], LOOP)
+        self.assertIn("listed 2 times without a target pin", report["notes"][0])
+
+    def test_values_follow_the_wires_so_wildcards_have_a_type(self):
+        fake = FakeEditor(catalog=TINT_CATALOG)
+        spec = {"blueprint": "/Game/T/BP_T", "graph": "DebugLog",
+                "nodes": [{"id": "entry", "entry": True}, {"id": "eq", "type_id": "工具|运算符|等于（==）", "values": {"B": "3"}}],
+                "wires": [["entry.Message", "eq.A"]]}
+        report = builder(fake).build(spec)
+        self.assertLess(fake.calls.index("connect_pins"), fake.calls.index("set_pin_value"))
+        self.assertEqual(report["values"][0]["readback"], "3")
+
+    def test_event_function_is_bound_after_the_delegate_wire_and_read_back(self):
+        fake = FakeEditor(catalog=TINT_CATALOG)
+        spec = {"blueprint": "/Game/T/BP_T", "graph": "DebugLog",
+                "nodes": [{"id": "entry", "entry": True},
+                          {"id": "bind", "type_id": "默认|BindEventtoOnSlotClicked"},
+                          {"id": "handler", "type_id": "事件分发器|创建事件", "event_function": "HandleSlotClicked"}],
+                "wires": [["entry.then", "bind.execute"], ["handler.OutputDelegate", "bind.Delegate"]]}
+        report = builder(fake).build(spec)
+        self.assertEqual(report["event_functions"],
+                         [{"node": "handler", "function": "HandleSlotClicked", "readback": "HandleSlotClicked"}])
+        self.assertLess(fake.calls.index("connect_pins"), fake.calls.index("set_create_event_function"))
+        bad = {**spec, "nodes": [*spec["nodes"][:2], {**spec["nodes"][2], "event_function": ""}]}
+        self.assertIn("event_function", rules(bb.validate(bad)))
+
+    def test_add_pins_and_pre_values_happen_before_the_wires(self):
+        fake = FakeEditor(catalog=TINT_CATALOG)
+        spec = {"blueprint": "/Game/T/BP_T", "graph": "DebugLog",
+                "nodes": [{"id": "entry", "entry": True},
+                          {"id": "make", "type_id": "用户界面|创建控件", "pre_values": {"Class": "/Game/UI/WBP_S.WBP_S_C"}},
+                          {"id": "arr", "type_id": "工具|Array|创建数组", "add_pins": 2}],
+                "wires": [["entry.then", "make.execute"], ["entry.Message", "arr.[2]"]]}
+        report = builder(fake).build(spec)
+        self.assertEqual(fake.calls.count("add_node_pin"), 2)
+        self.assertLess(fake.calls.index("set_pin_value"), fake.calls.index("connect_pins"))
+        self.assertEqual(report["values"], [{"pin": "make.Class", "value": "/Game/UI/WBP_S.WBP_S_C", "phase": "pre",
+                                             "readback": "/Game/UI/WBP_S.WBP_S_C"}])
+        for bad in ({"id": "x", "node": "K2Node_1", "add_pins": 2}, {"id": "x", "type_id": "A", "add_pins": -1},
+                    {"id": "x", "type_id": "A", "pre_values": ["Class"]}):
+            with self.subTest(bad=bad):
+                self.assertTrue(rules(bb.validate({**spec, "nodes": [spec["nodes"][0], bad]})) & {"node_kind", "add_pins", "values"})
+
+    def test_pos_on_an_existing_node_moves_it(self):
+        fake = FakeEditor()
+        spec = {**SPEC, "nodes": [{"id": "entry", "entry": True, "pos": [-40, 0]}, *SPEC["nodes"][1:]]}
+        builder(fake).build(spec)
+        self.assertEqual(fake.moved, {"K2Node_FunctionEntry_0": (-40, 0)})
+        still = FakeEditor()
+        builder(still).build(SPEC)                                 # no pos: existing nodes stay where they are
+        self.assertNotIn("set_node_position", still.calls)
 
     def test_catalog_is_asked_once_per_filter(self):
         fake = FakeEditor(catalog=TINT_CATALOG)

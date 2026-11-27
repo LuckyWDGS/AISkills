@@ -96,13 +96,37 @@ calls, and `blueprint_lint.py --no-frames` passed on the result.
   `外观|SetColorandOpacity` three times (UserWidget, Image, TextBlock), and `create_node` without a
   class silently takes the UserWidget one. Give such a node `"declaring_class": "/Script/UMG.Image"`
   (or a Blueprint asset path for its generated class); `find` marks these ids `(xN ...)`. Without
-  it the build stops before the first write; a class that does not own the id fails in
-  `create_node` ("does not exist"). ObjectTools cannot read a node's owning function, so the report
-  records the node's `self` pin type (`图像 对象引用`) and the wires and compile check the rest.
-  Measured 2026-11-26 in a disposable project: Image and TextBlock nodes from the same id, 4/4
-  wires, one pin value, compile clean.
+  it the build stops before the first write when the node has a target (`self`) pin; a class that
+  does not own the id fails in `create_node` ("does not exist"). Macros (`Utilities|Array|ForEachLoop`,
+  `ForLoop`, `WhileLoop`) and struct break/make nodes are listed twice as well but have no target
+  and no class to name: they are created and the report adds a note. ObjectTools cannot read a
+  node's owning function, so the report records the node's `self` pin type (`图像 对象引用`) and
+  the wires and compile check the rest. Measured 2026-11-26 in a disposable project: Image and
+  TextBlock nodes from the same id, 4/4 wires, one pin value, compile clean.
 - Every created node's type, every named `node` and the `entry` are resolved before the first
   write, so a spec error leaves the graph untouched.
+- Node fields beyond the kind: `add_pins` (n × add_node_pin: Make Array `[1]`.., Select `Option 2`..,
+  Sequence `then_2`..), `pre_values` (set right after creation, before any wire: CreateWidget's `Class`
+  retypes ReturnValue; AddComponentbyClass likewise), and `pos` on an existing `node`/`entry`, which moves
+  it (a function's `K2Node_FunctionResult_0` sits at (120,0) after `add_function_graph`; move it to the
+  end of its lane). An extra return node is `|添加返回节点……` in a Chinese editor.
+- Bool members drop the `b` in node ids: `bOnlyUsable` is `变量|<分类>|获取OnlyUsable` with pin `bOnlyUsable`.
+  Search with the unprefixed name. Own function calls are `调用函数|<Function>`; another class's are
+  `类|<Class display name>|<Function>` with a `self` pin to wire.
+- Two loaded Blueprints with the same asset name (a copy in another folder) give every cross-class node
+  the same id (`类|WBPInventoryScreen|获取Bar_Health` ×2), and create_node without a class picks the other
+  copy: its `self` then refuses the wire. The builder stops on such shared targeted ids; give
+  `declaring_class` with the intended generated class.
+- `get_node_type_pins` on a dispatcher-event id (`Default|EventDispatcher<Name>`) leaves a real custom
+  event node (`<Name>_事件`) in the graph; delete it after catalog work.
+- Writes run nodes → wires → `event_function` → pin values. A wildcard pin (promotable operators
+  `工具|运算符|等于（==）` / `添加` / `小于（<）`, `工具|选择`, `工具|Array|创建数组`) refuses a literal
+  until a wire has typed it ("Could not set value"), so values follow the wires.
+- Binding a function to a dispatcher: a `事件分发器|创建事件` node with `"event_function": "<function>"`,
+  wired `handler.OutputDelegate → bind.Delegate` on the `默认|BindEventto<Dispatcher>` node. The function
+  must exist with the dispatcher's parameters; it can be set only after that wire, and the builder
+  reads it back with `get_create_event_function`. A no-parameter dispatcher can also take a custom
+  event (`event`) wired the same way.
 - Wires are `["<id>.<output pin>", "<id>.<input pin>"]` with the pins' internal names (`then`,
   `execute`, `Condition`, `InString`), which stay English in a localized editor. A wrong pin
   name stops the build and prints the node's real pin names.
