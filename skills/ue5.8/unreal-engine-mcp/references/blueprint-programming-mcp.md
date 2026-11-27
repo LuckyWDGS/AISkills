@@ -92,12 +92,23 @@ calls, and `blueprint_lint.py --no-frames` passed on the result.
   `node` (an existing node's object name), or a created `type` / `type_id`. `type` must equal
   exactly one catalog entry's last segment; otherwise the tool stops and lists the candidates.
   `blueprint_build.py find <asset> --graph <name> --filter <text>` lists type ids.
+- One type id can belong to several classes. In a Chinese UE 5.8.4 editor the catalog lists
+  `外观|SetColorandOpacity` three times (UserWidget, Image, TextBlock), and `create_node` without a
+  class silently takes the UserWidget one. Give such a node `"declaring_class": "/Script/UMG.Image"`
+  (or a Blueprint asset path for its generated class); `find` marks these ids `(xN ...)`. Without
+  it the build stops before the first write; a class that does not own the id fails in
+  `create_node` ("does not exist"). ObjectTools cannot read a node's owning function, so the report
+  records the node's `self` pin type (`图像 对象引用`) and the wires and compile check the rest.
+  Measured 2026-11-26 in a disposable project: Image and TextBlock nodes from the same id, 4/4
+  wires, one pin value, compile clean.
+- Every created node's type, every named `node` and the `entry` are resolved before the first
+  write, so a spec error leaves the graph untouched.
 - Wires are `["<id>.<output pin>", "<id>.<input pin>"]` with the pins' internal names (`then`,
   `execute`, `Condition`, `InString`), which stay English in a localized editor. A wrong pin
   name stops the build and prints the node's real pin names.
 - Lay the nodes out in the spec: execution left to right on one row, data nodes below and to
   the left of their consumer ([layout rules](blueprint-delivery-standards.md#4-readable-graph-layout)).
-- Nothing is saved, and nothing is rolled back: a failed step leaves the nodes already created.
+- Nothing is saved, and nothing is rolled back: a failed write leaves the nodes already created.
   Read `build-report.json`, remove partial nodes (`delete_node`) and fix the spec before retrying.
 - It does not create comment frames (those need Python Remote Execution) or variables and
   functions (use the tools in the table above first).

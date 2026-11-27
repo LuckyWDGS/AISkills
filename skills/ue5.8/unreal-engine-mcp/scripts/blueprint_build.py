@@ -7,7 +7,8 @@
 
 Epic's graph DSL does this in one call but only works in an English editor; this is the route for every
 language. Node type ids are localized ("工具|流程控制|分支"), so a node names either its exact `type_id` or
-a `type` that must match exactly one catalog entry's last segment; `find` lists candidates.
+a `type` that must match exactly one catalog entry's last segment; `find` lists candidates and marks an id
+that several classes share.
 
     {"blueprint": "/Game/BP/BP_X", "graph": "DebugLog",
      "nodes": [{"id": "entry", "entry": true},
@@ -21,6 +22,18 @@ from an output pin to an input pin as "<node id>.<pin name>". Nothing is saved. 
 build and keeps what was already created: read the report, fix the spec, and remove partial nodes before
 retrying. `find` and `--write` query the node catalog, which dirties the Blueprint; use them on the asset
 you are authoring, never for a read-only inspection.
+
+Several classes can share one type id: in a Chinese UE 5.8.4 editor `外观|SetColorandOpacity` is listed three
+times (UserWidget, Image, TextBlock), and `create_node` without a class silently takes the UserWidget one. A
+created node then names its owner with `declaring_class` (a class path such as `/Script/UMG.Image`, or a
+Blueprint asset path for its generated class):
+
+    {"id": "tint", "type_id": "外观|SetColorandOpacity", "declaring_class": "/Script/UMG.Image", "pos": [600, 0]}
+
+Every created node's type is resolved before the first write; a type id the catalog lists more than once
+without a `declaring_class` stops the build there. A class that does not own the id fails in `create_node`
+("does not exist"). The owner is not readable afterwards through ObjectTools: the report records the node's
+`self` pin type (localized) and the wires and compile check the rest.
 """
 
 from __future__ import annotations
@@ -61,6 +74,14 @@ def validate(spec: dict[str, Any]) -> list[dict[str, str]]:
             out.append(finding("error", "pos", f"node {node.get('id')}: pos is [x, y]"))
         if node.get("values") is not None and not isinstance(node["values"], dict):
             out.append(finding("error", "values", f"node {node.get('id')}: values is {{pin name: value}}"))
+        if node.get("declaring_class") is not None:
+            owner = node["declaring_class"]
+            if not isinstance(owner, str) or not owner.startswith("/") or owner.endswith(("/", ".")):
+                out.append(finding("error", "declaring_class", f"node {node.get('id')}: declaring_class is a class path "
+                                                                "such as /Script/UMG.Image or a Blueprint asset path"))
+            elif not (node.get("type") or node.get("type_id")):
+                out.append(finding("error", "declaring_class", f"node {node.get('id')}: declaring_class only applies to a "
+                                                                "created node (type or type_id)"))
     seen = set()
     for wire in spec.get("wires", []):
         if not isinstance(wire, list) or len(wire) != 2 or any("." not in str(end) for end in wire):
@@ -75,13 +96,30 @@ def validate(spec: dict[str, Any]) -> list[dict[str, str]]:
     return out
 
 
-def pick_type(candidates: list[str], wanted: str) -> str:
-    """The one catalog id whose last segment (or whole id) equals wanted; ambiguity is an error, never a guess."""
+def class_ref(path: str) -> str:
+    """`/Script/Module.Class` as given; a Blueprint asset path `/Game/X/BP_Y` -> its generated class `..BP_Y.BP_Y_C`."""
+    tail = path.rsplit("/", 1)[-1]
+    return path if "." in tail else f"{path}.{tail}_C"
+
+
+def shared_id_error(type_id: str, count: int) -> RuntimeError:
+    return RuntimeError(f"{count} node types share the id {type_id!r} (the same function on different classes); "
+                        "add declaring_class, the class that owns it, e.g. /Script/UMG.Image")
+
+
+def pick_type(candidates: list[str], wanted: str, declaring_class: str | None = None) -> str:
+    """The one catalog id whose last segment (or whole id) equals wanted; ambiguity is an error, never a guess.
+
+    Identical ids are one function declared on several classes: only `declaring_class` picks among them.
+    """
     exact = [c for c in candidates if c == wanted or c.rsplit("|", 1)[-1] == wanted]
-    if len(exact) == 1:
-        return exact[0]
-    listed = "; ".join((exact or candidates)[:12]) or "none"
-    raise RuntimeError(f"type {wanted!r} matches {len(exact)} node types ({listed}); give the exact type_id")
+    unique = sorted(set(exact))
+    if len(unique) == 1:
+        if len(exact) > 1 and not declaring_class:
+            raise shared_id_error(unique[0], len(exact))
+        return unique[0]
+    listed = "; ".join((unique or candidates)[:12]) or "none"
+    raise RuntimeError(f"type {wanted!r} matches {len(unique)} node types ({listed}); give the exact type_id")
 
 
 def find_pin(info: dict[str, Any], name: str, direction: str) -> dict[str, Any]:
@@ -123,31 +161,57 @@ class Builder:
         report: dict[str, Any] = {"blueprint": blueprint["refPath"], "graph": spec["graph"], "nodes": {}, "wires": [],
                                   "values": [], "created": []}
         refs: dict[str, dict[str, str]] = {}
+        # Resolve everything that can fail before the first write: existing nodes, the entry, every created type.
+        catalog: dict[str, list[str]] = {}
+
+        def listed(text: str) -> list[str]:
+            if text not in catalog:
+                catalog[text] = self.call("find_node_types", graph=graph, type_id_filter=text, context_pins=[]) or []
+            return catalog[text]
+
+        resolved: dict[str, str] = {}
         for node in spec["nodes"]:
-            pos = {"x": int(node["pos"][0]), "y": int(node["pos"][1])} if node.get("pos") else {"x": 0, "y": 0}
             if node.get("entry"):
                 entries = self.call("find_nodes", graph=graph, title="", entry_points_only=True) or []
                 if len(entries) != 1:
                     raise RuntimeError(f"graph {spec['graph']} has {len(entries)} entry nodes; name the node instead of 'entry'")
-                ref = entries[0]
+                refs[node["id"]] = entries[0]
             elif node.get("node"):
                 if node["node"] not in existing:
                     raise RuntimeError(f"node {node['node']!r} is not in {spec['graph']}; it has: {', '.join(sorted(existing))}")
-                ref = existing[node["node"]]
-            elif node.get("event"):
-                ref = self.call("add_event", blueprint=blueprint, event_name=node["event"], position=pos)
-            else:
-                type_id = node.get("type_id")
-                if not type_id:
-                    candidates = self.call("find_node_types", graph=graph, type_id_filter=node["type"], context_pins=[]) or []
-                    type_id = pick_type(candidates, node["type"])
-                ref = self.call("create_node", graph=graph, type_id=type_id, pos=pos)
+                refs[node["id"]] = existing[node["node"]]
+            elif node.get("type"):
+                resolved[node["id"]] = pick_type(listed(node["type"]), node["type"], node.get("declaring_class"))
+            elif node.get("type_id") and not node.get("declaring_class"):
+                # create_node takes the first class silently when several share the id: refuse instead.
+                shared = listed(node["type_id"].rsplit("|", 1)[-1]).count(node["type_id"])
+                if shared > 1:
+                    raise shared_id_error(node["type_id"], shared)
+
+        for node in spec["nodes"]:
+            pos = {"x": int(node["pos"][0]), "y": int(node["pos"][1])} if node.get("pos") else {"x": 0, "y": 0}
+            if node.get("event"):
+                refs[node["id"]] = self.call("add_event", blueprint=blueprint, event_name=node["event"], position=pos)
+            elif node.get("type") or node.get("type_id"):
+                type_id = node.get("type_id") or resolved[node["id"]]
+                args: dict[str, Any] = {"graph": graph, "type_id": type_id, "pos": pos}
+                if node.get("declaring_class"):
+                    args["declaring_class"] = {"refPath": class_ref(node["declaring_class"])}
+                ref = self.call("create_node", **args)
                 report["created"].append(ref["refPath"].rsplit(".", 1)[-1])
+                refs[node["id"]] = ref
                 node = {**node, "type_id": type_id}
-            refs[node["id"]] = ref
-            report["nodes"][node["id"]] = {"node": ref["refPath"].rsplit(".", 1)[-1], "type_id": node.get("type_id")}
+            entry = {"node": refs[node["id"]]["refPath"].rsplit(".", 1)[-1], "type_id": node.get("type_id")}
+            if node.get("declaring_class"):
+                entry["declaring_class"] = class_ref(node["declaring_class"])
+            report["nodes"][node["id"]] = entry
 
         infos = self.infos(list(refs.values()))
+        for node in spec["nodes"]:
+            if node.get("declaring_class"):
+                # The owner itself is not readable through ObjectTools; the self pin's (localized) type shows it.
+                pins = infos[refs[node["id"]]["refPath"]].get("input_pins") or []
+                report["nodes"][node["id"]]["self_pin_type"] = next((p.get("type_id") for p in pins if p.get("name") == "self"), None)
         for node in spec["nodes"]:
             for pin_name, value in (node.get("values") or {}).items():
                 pin = find_pin(infos[refs[node["id"]]["refPath"]], pin_name, "in")
@@ -221,8 +285,10 @@ def main(argv: list[str] | None = None) -> int:
         if argv[:1] == ["find"]:
             name = spec["blueprint"].split(".")[0]
             graph = builder.call("get_graph", blueprint={"refPath": f"{name}.{name.rsplit('/', 1)[-1]}"}, graph_name=spec["graph"])
-            for type_id in builder.call("find_node_types", graph=graph, type_id_filter=args.filter, context_pins=[]) or []:
-                print(type_id)
+            found = builder.call("find_node_types", graph=graph, type_id_filter=args.filter, context_pins=[]) or []
+            for type_id in dict.fromkeys(found):
+                shared = found.count(type_id)
+                print(type_id if shared == 1 else f"{type_id}    (x{shared}: one id on {shared} classes, add declaring_class)")
             return 0
         try:
             report["result"] = builder.build(spec, compile_after=not args.no_compile)

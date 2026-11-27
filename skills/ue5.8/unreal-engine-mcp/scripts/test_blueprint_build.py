@@ -14,6 +14,15 @@ SPEC = {"blueprint": "/Game/T/BP_T", "graph": "DebugLog",
         "wires": [["entry.then", "branch.execute"], ["branch.then", "print.execute"], ["entry.Message", "print.InString"]]}
 
 
+TINT = "外观|SetColorandOpacity"
+TINT_CATALOG = [TINT, TINT, TINT, "按钮|外观|SetColorandOpacity", "工具|流程控制|分支"]
+
+
+def tint_spec(*nodes):
+    return {"blueprint": "/Game/T/BP_T", "graph": "DebugLog", "nodes": [{"id": "entry", "entry": True}, *nodes],
+            "wires": [["entry.then", f"{nodes[-1]['id']}.execute"]]}
+
+
 def rules(findings):
     return {f["rule"] for f in findings}
 
@@ -21,9 +30,13 @@ def rules(findings):
 class FakeEditor:
     """Just enough of BlueprintTools: nodes with pins, connect_pins updating both ends, set_pin_value."""
 
+    # One function declared on three classes, as the UE 5.8.4 zh-CN catalog lists it; create_node without a class
+    # takes the first owner, a class that does not own it fails (both measured live).
+    OWNERS = {TINT: ["/Script/UMG.UserWidget", "/Script/UMG.Image", "/Script/UMG.TextBlock"]}
+
     def __init__(self, *, drop_back_link=False, catalog=None):
         self.catalog = catalog or ["工具|流程控制|分支", "类|PCG分支设置|获取OutputtoB"]
-        self.drop_back_link, self.calls, self.count = drop_back_link, [], 0
+        self.drop_back_link, self.calls, self.count, self.created = drop_back_link, [], 0, []
         self.nodes = {"K2Node_FunctionEntry_0": self.node("K2Node_FunctionEntry_0", [], ["then", "Message"])}
 
     def node(self, name, inputs, outputs):
@@ -46,11 +59,21 @@ class FakeEditor:
         if tool == "find_node_types":
             return [c for c in self.catalog if args["type_id_filter"] in c]
         if tool == "create_node":
+            owner = None
+            if args["type_id"] in self.OWNERS:
+                owners = self.OWNERS[args["type_id"]]
+                owner = args["declaring_class"]["refPath"] if "declaring_class" in args else owners[0]
+                if owner not in owners:
+                    raise RuntimeError(f"The node could not be created / {args['type_id']} does not exist")
             self.count += 1
             shape = (["execute", "Condition"], ["then", "else"]) if "分支" in args["type_id"] else \
+                    (["execute", "self", "InColorAndOpacity"], ["then"]) if owner else \
                     (["execute", "InString", "bPrintToScreen"], ["then"])
             name = f"K2Node_{self.count}"
             self.nodes[name] = self.node(name, *shape)
+            if owner:
+                self.nodes[name]["input_pins"][1]["type_id"] = f"{owner.rsplit('.', 1)[-1]} 对象引用"
+            self.created.append(args)
             return self.nodes[name]["node"]
         if tool == "get_node_infos":
             return [self.nodes[ref["refPath"].rsplit(".", 1)[-1]] for ref in args["nodes"]]
@@ -90,6 +113,29 @@ class SpecTests(unittest.TestCase):
             with self.subTest(wanted=wanted), self.assertRaisesRegex(RuntimeError, "exact type_id"):
                 bb.pick_type(catalog + ["A|Set", "B|Set"], wanted)
 
+    def test_one_id_on_several_classes_needs_declaring_class(self):
+        shared = [TINT, TINT, TINT]
+        with self.assertRaisesRegex(RuntimeError, "3 node types share .* add declaring_class"):
+            bb.pick_type(shared, "SetColorandOpacity")
+        self.assertEqual(bb.pick_type(shared, "SetColorandOpacity", "/Script/UMG.Image"), TINT)
+        # A different id with the same last segment is still a different function: declaring_class does not choose.
+        with self.assertRaisesRegex(RuntimeError, "matches 2 node types"):
+            bb.pick_type(TINT_CATALOG, "SetColorandOpacity", "/Script/UMG.Image")
+
+    def test_declaring_class_shape(self):
+        good = {"id": "t", "type_id": TINT, "declaring_class": "/Script/UMG.Image"}
+        self.assertEqual(bb.validate(tint_spec(good)), [])
+        self.assertEqual(bb.validate(tint_spec({**good, "declaring_class": "/Game/UI/WBP_Item"})), [])
+        for bad in ({**good, "declaring_class": "Image"}, {**good, "declaring_class": 3}, {**good, "declaring_class": "/Script/UMG."},
+                    {"id": "t", "node": "K2Node_1", "declaring_class": "/Script/UMG.Image"}):
+            with self.subTest(bad=bad):
+                self.assertIn("declaring_class", rules(bb.validate(tint_spec(bad))))
+
+    def test_class_ref(self):
+        self.assertEqual(bb.class_ref("/Script/UMG.Image"), "/Script/UMG.Image")
+        self.assertEqual(bb.class_ref("/Game/UI/WBP_Item"), "/Game/UI/WBP_Item.WBP_Item_C")
+        self.assertEqual(bb.class_ref("/Game/UI/WBP_Item.WBP_Item_C"), "/Game/UI/WBP_Item.WBP_Item_C")
+
 
 class BuildTests(unittest.TestCase):
     def test_nodes_values_wires_and_compile(self):
@@ -118,6 +164,35 @@ class BuildTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "matches 2 node types"):
             builder(fake).build(SPEC)
         self.assertNotIn("create_node", fake.calls)
+
+    def test_declaring_class_reaches_create_node_and_the_report(self):
+        fake = FakeEditor(catalog=TINT_CATALOG)
+        report = builder(fake).build(tint_spec({"id": "img", "type_id": TINT, "declaring_class": "/Script/UMG.Image", "pos": [400, 0]},
+                                               {"id": "txt", "type_id": TINT, "declaring_class": "/Script/UMG.TextBlock"}))
+        self.assertEqual([a["declaring_class"] for a in fake.created],
+                         [{"refPath": "/Script/UMG.Image"}, {"refPath": "/Script/UMG.TextBlock"}])
+        self.assertEqual(report["nodes"]["img"], {"node": "K2Node_1", "type_id": TINT, "declaring_class": "/Script/UMG.Image",
+                                                  "self_pin_type": "Image 对象引用"})
+        self.assertEqual(report["nodes"]["txt"]["self_pin_type"], "TextBlock 对象引用")
+        self.assertNotIn("find_node_types", fake.calls)        # an explicit type_id with its class needs no catalog lookup
+
+    def test_shared_type_id_without_class_stops_before_any_write(self):
+        # Without the check create_node would silently take the UserWidget function.
+        fake = FakeEditor(catalog=TINT_CATALOG)
+        spec = tint_spec({"id": "branch", "type": "分支"}, {"id": "tint", "type_id": TINT})
+        with self.assertRaisesRegex(RuntimeError, "3 node types share .*" + TINT):
+            builder(fake).build(spec)
+        self.assertNotIn("create_node", fake.calls)
+
+    def test_a_class_that_does_not_own_the_id_fails_in_create_node(self):
+        fake = FakeEditor(catalog=TINT_CATALOG)
+        with self.assertRaisesRegex(RuntimeError, "does not exist"):
+            builder(fake).build(tint_spec({"id": "tint", "type_id": TINT, "declaring_class": "/Script/UMG.Spacer"}))
+
+    def test_catalog_is_asked_once_per_filter(self):
+        fake = FakeEditor(catalog=TINT_CATALOG)
+        builder(fake).build(tint_spec({"id": "b1", "type": "分支"}, {"id": "b2", "type": "分支", "pos": [0, 200]}))
+        self.assertEqual(fake.calls.count("find_node_types"), 1)
 
 
 class PreflightTests(unittest.TestCase):
