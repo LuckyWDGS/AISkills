@@ -84,7 +84,7 @@ ObjectTools 需要**对象引用**。AssetTools 搜索可能返回包路径 `/Ga
 
 | 插件 / 工具集 | 具体功能 | 操作与证据边界 |
 |---|---|---|
-| **UMGToolSet** / UMGToolSet | 创建 Widget Blueprint；增删移动、重命名与包裹控件；NamedSlot；事件绑定；UIComponent；编译 | `GetWidgets` 返回 Widget/Parent/Slot；用 ObjectTools 编辑布局、锚点、Padding 等公开属性。创建会编译；没有证明完整 Widget 动画编排能力 |
+| **UMGToolSet** / UMGToolSet | 创建 Widget Blueprint；增删移动、重命名与包裹控件；NamedSlot；事件绑定；UIComponent；编译 | `GetWidgets` 返回 Widget/Parent/Slot；用 ObjectTools 编辑布局、锚点、Padding 等公开属性。创建会编译；没有控件动画和属性绑定工具。整棵树用 `scripts/umg_build.py`（[构建脚本与实测行为](official-domain-workflows.md#控件树构建脚本)） |
 | **MVVMToolset** / MVVMToolset | 创建 ViewModel、属性；向 Widget 加入 ViewModel；列出/创建/移除绑定；转换函数 | 依赖 ModelViewViewModel。部分 `List*` 有结构副作用，见下文；不擅自把现有 UI 改成 MVVM 架构 |
 | **GameplayTagsToolset** / GameplayTagsToolset | 标签树、注释/来源、引用包；添加/移除/重命名标签 | 写入影响项目标签与 INI；中文注释和模块检索 ID 不需要创建 Gameplay Tag |
 | **GASToolsets** / AbilitySystemInspectorToolset、AttributeSetToolset、GameplayCueToolset | 查属性定义；运行时 Base/Current 值、激活效果/叠层/剩余时间、授予能力/激活状态、当前 Tags；Cue 通知查缺失 | 需要 GameplayAbilities 与实际 ASC。不是完整 GA/GE 图设计器；普通逻辑仍走 Blueprint/ObjectTools。`ExecuteCueOnSelectedActor` 依赖当前选择并触发行为，不是只读 |
@@ -135,6 +135,9 @@ SelectOption、Drag、Windows、WaitFor 和 FillForm。它用 Slate 事件驱动
 
 按用户偏好，不为普通蓝图/资产修改启用它，不在数据接口失败后自动用它兜底。
 仅在用户明确请求相应 UI 操作时评估；Observe 会留下周期观察者，要对应清理。
+`umg_build.py --preview` 是这样一个经用户同意才用的例子：打开设计器、截取其窗口、关闭自己打开的窗口。
+Slate 快照带 `bIncludeSourceLocations` 时每行有源文件位置（如 `SDesignerView.cpp`），
+可作为不依赖界面语言的定位锚点。
 同样约束适用于 `OpenEditorForAsset`、Sequencer 打开/聚焦、相机锁定/视口切换。
 
 对耗时的编译、Niagara 问题修复、测试和生成操作，采用有界调用与状态/日志回读。

@@ -51,7 +51,8 @@ over the `scripts/ue_mcp` package: `protocol` (messages, errors), `client`
 (HTTP session, discovery, schema cache, session reuse), `schema` (brief
 views), `editor` (which editor serves an endpoint), `batch` (ordered steps with
 readback), `remote` (Python Remote Execution), `capture` (EditorAppToolset
-images, `scripts/capture.py`), `skill_api` (what sibling skills import through their `mcp.py`
+images, `scripts/capture.py`), `preflight` (session facts), `throttle` (background throttle off
+for a block, with crash recovery), `skill_api` (what sibling skills import through their `mcp.py`
 shims) and `cli`. `scripts/live_smoke.py` samples the skills' CLI workflows against a
 running editor (`--write` adds the write paths in a scratch folder it deletes), and `scripts/record_fixtures.py` re-records the material and
 Niagara contract-test fixtures (`--check` only reports drift). Python 3.10+.
@@ -89,6 +90,9 @@ killed job therefore leaves the preference off. Record the original value in a
 file before changing it, restore from that record at the next opportunity, and
 check the ini after any crash. Never change it silently, and never leave it
 changed. The same holds for every `SetSectionProperties` write: treat it as saved.
+`ue_mcp.throttle.unthrottled(client, enabled)` does exactly this (marker file in the client
+state directory, shared with the Sequencer skill's `--unthrottle`); `umg_build.py --unthrottle`
+uses it.
 
 A fresh CLI `call` needs six requests (initialize, initialized, `tools/list`,
 `list_toolsets`, the call, close): ~2 s while throttled. The CLI therefore keeps

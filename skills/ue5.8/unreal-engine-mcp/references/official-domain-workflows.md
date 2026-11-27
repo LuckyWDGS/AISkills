@@ -32,6 +32,7 @@ DataRegistry、instanced、PhysicsAsset、PCG、中文节点、Dataflow、Automa
 1. UMGToolSet 创建 Widget Blueprint；GetWidgets 回读 Widget、Parent 和 Slot。
    对每种 Widget/Slot 先 ObjectTools.list_properties，再读写实际字段。
    Padding、锚点和对齐属于具体 Slot 类型，不能套用另一容器的字段。
+   整棵控件树用[构建脚本](#控件树构建脚本)一次完成，不必逐个手工调用。
 2. AddWidget/MoveWidget 等操作后读回父子层级、同级顺序与 Slot 值。
    空 Parent/Slot 可能是字符串 `"None"`，不能因其为 truthy 就继续读属性。
 3. BindToEventProperty 后同时检查对应事件节点。只有绑定入口而没有业务节点，
@@ -41,6 +42,65 @@ DataRegistry、instanced、PhysicsAsset、PCG、中文节点、Dataflow、Automa
    需要 FieldNotify 时也核对该属性的通知设置，不能仅凭属性名字判定。
 5. 回读模型 Context ID、源/目标属性路径、方向和转换函数，编译并限定保存。
    健康度一类的可调参数放中文分类；模块说明放中文注释框/资产元数据。
+
+### 控件树构建脚本
+
+`scripts/umg_build.py` 把一份 JSON 规格变成上述调用，并做写入前检查与逐项回读：
+
+```powershell
+python scripts/umg_build.py <session>/menu.json                                    # 离线校验规格
+python scripts/umg_build.py props TextBlock --project <Project>                    # 控件类的属性名与类型；也可查 CanvasPanelSlot 等插槽类
+python scripts/umg_build.py describe /Game/UI/WBP_X --project <Project>            # 只读：现有控件树、命名插槽、属性转储
+python scripts/umg_build.py <session>/menu.json --write --project <Project> --out <session>/umg
+```
+
+- 规格：`widget_blueprint` 加 `root`（新建一棵树；蓝图不存在时用 `parent_class` 创建，默认
+  UserWidget），或 `under` + `children`（向已有面板追加）。已有控件的蓝图不会被重建，重名即拒绝。
+- 每个控件：`name`（标识符，会成为蓝图变量名）、`class`（`TextBlock`、完整类路径，或另一个
+  Widget Blueprint 的资产路径）、`props`、`slot`、`variable`、`events`、`children`。
+- 写入前先解析全部控件类，并核对带子项的控件是面板；这两类错误不会留下任何资产。
+- 顺序：AddWidget（始终显式给父面板）→ 控件属性 → 插槽属性 → 变量标记 → 编译 →
+  BindToEventProperty → 编译 → 回读（存在、类、父级、同级顺序、变量标记、每个写入的属性）。
+- 不保存，除非给 `--save`，且只在回读无差异后保存这一个包。中途失败会保留已创建的控件：
+  报告里 `partial_widgets_possible` 为真时，先删掉残留再重试。
+- `--preview` 打开该资产的设计器并截取其窗口（`preview.png`；装有 Pillow 时另存裁到设计器画布的
+  `preview-designer.png`），截完关闭自己打开的窗口。它走 `OpenEditorForAsset` 和
+  SlateInspectorToolset，是可见的界面操作：只在用户同意时使用，不作为失败后的替代路线。
+- `--unthrottle` 在构建期间关闭后台 CPU 节流并恢复（`ue_mcp/throttle.py`，带崩溃恢复标记）。
+  这是用户的全局编辑器偏好，只在用户要求时使用。11 个控件加 4 个事件：23.1 秒对 2.5 秒。
+- `events` 只生成事件入口节点。后面的业务逻辑用 `scripts/blueprint_build.py` 接在
+  `K2Node_ComponentBoundEvent_<N>` 上；报告会写明这一点，不要描述成“按钮逻辑已实现”。
+
+### 实测行为（UE 5.8.4，2026-11-26，一次性工程）
+
+- **`ObjectTools.set_properties` 的 `values` 是 JSON 字符串。** 传对象不会报错，返回 `false`
+  且什么都不改。结构体可以只写一部分（`{"font": {"size": 48}}` 保留字体对象和字形）。
+- 属性名首字母大小写均可（`text` / `Text`），回读的键与请求的键一致。未知属性名或非法枚举值
+  会报错并列出属性名，但**同一次调用里合法的属性已经写入**：失败的调用不等于没有写入。
+- `AddWidget` 不给父面板时，只在空树上成功（成为根）；树非空时报“控件不能拥有子项”，
+  并不会如注释所说加到根下。始终显式传 `parentWidget`。Button 这类单子项容器放第二个子项时
+  报“控件无法接受额外的子项”。
+- **`MoveWidget` 会换一个新插槽，原插槽的 Padding、对齐等全部回到默认值。** 控件自身属性保留。
+  先定位置，再写插槽属性；移动之后重写插槽。`WrapWidgets` 的包裹面板接手原插槽位置，被包裹的
+  控件得到包裹面板的新插槽。
+- Button、Image、ProgressBar 和嵌入的用户控件默认 `bIsVariable=true`；TextBlock、CanvasPanel、
+  VerticalBox 默认为 false（其他类以 AddWidget 的返回值为准）。`BindToEventProperty` 要求控件是
+  变量，重复绑定同一事件会报错。
+- `GetWidgets` 对嵌入的用户控件返回蓝图资产路径（`/Game/UI/WBP_Item.WBP_Item`），而类工具用
+  生成类（`..._C`）。比较类时去掉 `_C` 后缀。
+- `GetWidgets`、`GetWidgetDescription`、`GetNamedSlots` 以及 BlueprintTools 的
+  `get_graph` / `find_nodes` 不会把已保存的 Widget Blueprint 弄脏（保存后逐项核对过）。
+  `GetWidgetDescription` 只列出与默认值不同的属性，适合做差异阅读。
+- 图片与颜色：Image 的 `brush.resourceObject` 接受 `{"refPath": "/Game/.../T_X.T_X"}`，
+  `brush.imageSize`、`brush.tintColor` 可局部写入。颜色是线性值，设计器显示的是 sRGB。
+- `EditorAppToolset.CaptureAssetImage` 不支持 Widget Blueprint。看得见的结果只有两条路线：
+  上面的设计器截图，或运行时验收。设计器截图能发现结构回读发现不了的问题，例如
+  自动尺寸容器里 `Fill` 的进度条宽度为零。
+- 中文文本、中文编辑器下均正常；工具返回的错误信息是本地化的中文，不要按英文匹配。
+- 每次调用约 0.33 秒（后台节流开启时）；一个控件约 3～5 次调用。
+
+未在本次覆盖：控件动画、属性绑定函数、MVVM 绑定（MVVMToolset 共 9 个工具，已能加载）、
+NamedSlot 写入、UIComponent、CommonUI，以及任何运行时表现。
 
 ### 已确认的陷阱
 

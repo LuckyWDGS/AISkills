@@ -1,6 +1,6 @@
 ---
 name: unreal-engine-mcp
-description: Drive a running Unreal Engine 5.8+ editor through Epic's built-in MCP server (127.0.0.1:8000/mcp) and, for verified MCP gaps, Epic's Python Remote Execution. Use to inspect, implement and debug Blueprints, Animation Blueprints, state machines, PCG graphs and scatter tools, actors, assets and levels, and their C++ dependencies; for graph connections, source navigation, runtime/crash diagnosis and editor automation. Also the shared transport for the material, Niagara and flipbook UE skills.
+description: Drive a running Unreal Engine 5.8+ editor through Epic's built-in MCP server (127.0.0.1:8000/mcp) and, for verified MCP gaps, Epic's Python Remote Execution. Use to inspect, implement and debug Blueprints, UMG Widget Blueprints and UI layouts, Animation Blueprints, state machines, PCG graphs and scatter tools, actors, assets and levels, and their C++ dependencies; for graph connections, source navigation, runtime/crash diagnosis and editor automation. Also the shared transport for the material, Niagara and flipbook UE skills.
 ---
 
 # Unreal Engine MCP
@@ -33,6 +33,12 @@ read [PCG through official MCP](references/pcg-mcp.md). `scripts/pcg_inspect.py`
 reads real pins/edges and graph parameters without executing or generating content.
 For UMG/MVVM, GAS, DataRegistry, PhysicsAsset or Dataflow implementation,
 read the relevant section of [official domain workflows](references/official-domain-workflows.md).
+`scripts/umg_build.py` builds a Widget Blueprint's tree from a JSON spec (widgets,
+properties, slots, event entry nodes) with checks before the first write and a
+readback of every value; `describe` and `props` read an existing tree and a class's
+property names ([UI builder](references/official-domain-workflows.md#控件树构建脚本)).
+It needs the `UMGToolSet` plugin; its `--preview` capture of the designer is visible
+editor UI and needs the user's consent.
 For programmer tasks, start with [Blueprint programming](references/blueprint-programming-mcp.md),
 [logic and connection inspection](references/blueprint-graph-inspection.md), or
 [animation and state machines](references/animation-state-machines-mcp.md).
@@ -92,6 +98,7 @@ python scripts/python_remote.py --project <ProjectName> exec --file <session>/pr
 python scripts/builtin_mcp.py --out <session>/niagara-schema.json describe-tool NiagaraToolset_System GetEmitterData
 python scripts/capture.py viewport --pose x,y,z,pitch,yaw,roll --frames 3 --out-dir <session>/captures   # never moves the user's camera
 python scripts/blueprint_build.py <session>/graph.json --write --project <ProjectName> --out <session>/build   # nodes + values + wires + readback + compile
+python scripts/umg_build.py <session>/menu.json --write --project <ProjectName> --out <session>/umg   # widget tree + properties + slots + events + readback + compile
 python scripts/capture.py asset /Game/M/M_X --out-dir <session>/captures   # editor thumbnail
 python scripts/live_smoke.py --project <ProjectName> --out <session>/smoke.json   # sampled reads; retain evidence and separate collected/skipped from passes
 python scripts/live_smoke.py --project <ProjectName> --write   # plus the write paths in /Game/CodexTemp/LiveSmokeWrite, deleted afterwards (~4 min)
@@ -316,6 +323,6 @@ state which were actually completed.
 | MCP protocol, startup and discovery | [Built-in MCP](references/builtin-mcp.md) |
 | Official domains, useful developer tasks, plugin selection and hidden side effects | [Official capability map](references/official-capability-map.md) |
 | PCG graph/parameters, scatter tools, Blueprint wrappers and output diagnosis | [PCG through official MCP](references/pcg-mcp.md) |
-| Implement UI/MVVM, GAS, registries, physics, PCG/Dataflow; scoped official tests | [Official domain workflows](references/official-domain-workflows.md) |
+| Build UMG widget trees (`umg_build.py`); implement UI/MVVM, GAS, registries, physics, PCG/Dataflow; scoped official tests | [Official domain workflows](references/official-domain-workflows.md) |
 | Version/source audit and historical boundaries | [UE 5.8.4 audit](references/ue-5.8.4-audit.md) |
 | Stock UE Python snippets for a Remote Execution gap | [Actors](references/ue-python-actors.md), [Assets](references/ue-python-assets.md), [Materials](references/ue-python-materials.md) |
