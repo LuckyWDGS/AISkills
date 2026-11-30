@@ -118,6 +118,18 @@ calls, and `blueprint_lint.py --no-frames` passed on the result.
   `UpdateFromAxis` is `UpdatefromAxis`. Match the catalog case-insensitively and use the id it returns.
   A component variable's getter drops the underscore but keeps it in the pin: component `Widget_Compass` is
   `变量|默认|获取WidgetCompass` with output pin `Widget_Compass`.
+- A function's inputs have getter nodes inside that function's own graph: `变量|获取<Param>`
+  (`变量|获取HasTarget` with pin `bHasTarget` for a bool `bHasTarget`). They do not exist in other
+  graphs, so look them up per graph. Use one next to each consumer and keep the entry node's own
+  pins for the first exec node only. The same goes for members (one getter per consumer), and a
+  value produced by an exec node should feed only the next node or two; past that, split the
+  function or read a member. Rebuilding eight Blueprints this way took `blueprint_lint.py` from 64
+  layout warnings (38 `long_data_wire`, 10 `wire_through_node`, 9 `wire_crossings`, 7
+  `getter_fanout`) to none, with 69 graphs and 690 nodes (2026-11-30).
+- Ids built by rule can be verified one call each with `get_node_type_pins(graph, type_id)`,
+  which also returns the pin names for an offline wire check; 343 ids took one pass. Fall back
+  to `find_node_types` only for an id that does not resolve. Do not probe `添加事件|…` ids this
+  way: it can leave the event node in the graph.
 - `find_node_types` can leave out a function another Blueprint gained in the same session. On UE 5.8.4,
   `类|BPVRHUDHeadLocked|SetLowHealth` was missing from the TestDriver's catalog even after compiling both
   Blueprints, while `get_node_type_pins` with that exact id returned its pins and a spec using it built and
@@ -133,6 +145,11 @@ calls, and `blueprint_lint.py --no-frames` passed on the result.
   ReturnValue as that Blueprint. Its functions and variables (`类|BPX|...`) then wire straight to it
   without a cast. `Pawn|GetControlRotation` and `Pawn|SetControlRotation` were built on the player
   controller with `"declaring_class": "/Script/Engine.Controller"`.
+- An Actor's tick group is the class default `primaryActorTick.tickGroup` (`TG_PostUpdateWork`
+  and so on). `ObjectTools.set_properties` writes it on the Blueprint's default object and it
+  reads back. It is edit-defaults-only: an instance already placed in a level keeps its old
+  value, even after a compile, and the same call on the instance is refused ("could not be
+  set"). Remove and re-place the instances, or call `Actor|Tick|SetTickGroup` at BeginPlay.
 - Building a spec into a graph that already holds its nodes adds a second copy. The entry's exec output
   moves to the new chain, and the old nodes stay behind unconnected; they compile without a warning. To
   rebuild, delete every node except `K2Node_FunctionEntry_*` / `K2Node_FunctionResult_*` first. To change

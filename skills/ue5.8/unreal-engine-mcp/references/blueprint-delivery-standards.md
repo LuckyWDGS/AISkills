@@ -214,6 +214,12 @@ The lint never fails with a traceback because frames are unreadable: it reports
 frame coverage was not verified. `--no-frames` skips the frame read deliberately (categories
 are still checked); use it only when the user has accepted delivery without frame verification.
 
+`--out` must be a new or empty directory: the previous capture is evidence, and the lint exits 2
+("Output directory must be new or empty") instead of overwriting it. A wrapper that reads
+`lint.json` afterwards must write each run to a fresh directory and stop on a non-zero exit with
+no report. One that did not showed the previous run's 64 warnings after a refactor that had
+actually removed them.
+
 Geometry is estimated by `blueprint_geometry.py` from pins, default-value widgets
 and titles (the API has no node sizes), so treat layout counts as pointers to
 review. Deliver with zero warnings, or list each remaining warning

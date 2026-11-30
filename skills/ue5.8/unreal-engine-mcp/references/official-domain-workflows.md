@@ -102,7 +102,7 @@ python scripts/umg_build.py <session>/menu.json --write --project <Project> --ou
 未在本次覆盖：控件动画、属性绑定函数、MVVM 绑定（MVVMToolset 共 9 个工具，已能加载）、
 NamedSlot 写入、UIComponent、CommonUI。运行时表现只覆盖了下一节的世界空间控件。
 
-### 世界空间控件实测（UE 5.8.4，2026-11-29，一次性工程）
+### 世界空间控件实测（UE 5.8.4，2026-11-29 与 11-30，一次性工程）
 
 场景是挂在 Actor 上的 WidgetComponent（世界空间、双面、半透明），在 PIE 里截图核对。跟随视线的
 界面按 [UI.VR.HUD](runtime-acceptance.md#uivrhud--跟随视线的面板延迟跟随--头部锁定)验收。
@@ -138,6 +138,20 @@ NamedSlot 写入、UIComponent、CommonUI。运行时表现只覆盖了下一节
   `widget` 属性，所以看不到运行中的控件实例。运行时状态靠控件自己的调试日志。
 - **视口截图不含控件。** 世界空间控件只在 PIE 里渲染，`CaptureViewport` 截的是编辑器世界，画面里
   没有控件。截图办法见[共享约定](shared-conventions.md#evidence-and-logs)。
+- **跟随摄像机的 Actor 放在 `TG_PostUpdateWork`。** 摄像机在各 Tick 组之后、这个 Tick 组之前更新。
+  用连续转头测试（每帧先量再转 3°，测量排在 HUD 之后）对比：
+  - HUD 在默认的 `TG_PrePhysics`：头部锁定面板的最大夹角正好 3.0°，也就是落后一帧；
+  - HUD 在 `TG_PostUpdateWork`：0.0°。
+
+  只在静止时采样量不出这个差别。
+- **初始对齐放在第一次 Tick，不要用延时。** 约 3 帧/秒时，`Delay 0.2` 到点的那一帧摄像机数据还是
+  旧的，面板初始偏了 4.3°。
+- **文字大小按 dmm 核对。** 字高（毫米）÷ 距离（米）= dmm，VR 正文常用的下限约 20。Slate 字号
+  按 96 DPI 渲染，换算是：字号 × 96/72 × 组件缩放（厘米/像素）× 10 ÷ 距离（米）。例如 34 号字、
+  缩放 0.11、距离 2 米是 24.9 dmm；26 号字、缩放 0.09、距离 2 米只有 15.6 dmm，偏小。
+- **高度随内容的面板：** Canvas 里的 Border 用贴底拉伸的锚点（最小 `(0,1)`、最大 `(1,1)`，对齐
+  `(0,1)`）加 `bAutoSize`，组件的 `drawSize` 留出最大高度。一到三行字幕都完整显示，面板从底边向上长。
+  固定高度的面板超过两行会被裁掉。
 
 ### 已确认的陷阱
 
