@@ -100,7 +100,44 @@ python scripts/umg_build.py <session>/menu.json --write --project <Project> --ou
 - 每次调用约 0.33 秒（后台节流开启时）；一个控件约 3～5 次调用。
 
 未在本次覆盖：控件动画、属性绑定函数、MVVM 绑定（MVVMToolset 共 9 个工具，已能加载）、
-NamedSlot 写入、UIComponent、CommonUI，以及任何运行时表现。
+NamedSlot 写入、UIComponent、CommonUI。运行时表现只覆盖了下一节的世界空间控件。
+
+### 世界空间控件实测（UE 5.8.4，2026-11-29，一次性工程）
+
+场景是挂在 Actor 上的 WidgetComponent（世界空间、双面、半透明），在 PIE 里截图核对。跟随视线的
+界面按 [UI.VR.HUD](runtime-acceptance.md#uivrhud--跟随视线的面板延迟跟随--头部锁定)验收。
+
+- **圆角框（`drawAs: RoundedBox`）的轮廓线不吃颜色和透明度。** 控件自身或父级的 `SetRenderOpacity`、
+  Image 的 `SetColorandOpacity` 都改不了轮廓线：受伤边框淡出到 0 后仍是满红，准星圆环也不变色。
+  填充色（`tintColor`）则正常跟随。所以要淡入淡出或变色的形状用实心填充来画，例如 Overlay 加 4 条
+  实心边组成边框，或者用半透明实心圆代替圆环。
+- 没有贴图的 `drawAs: Border`（9 宫格只画四边）在 PIE 里什么都不显示。
+- 父 Border 的 RenderOpacity 会乘到每个子控件上，但子控件各自绘制。两个半透明子控件重叠的地方会
+  叠深：四条边在角上重叠时会出现深色圆点，竖边上下各让开一个边宽就没有了。
+- `roundingType: HalfHeightRadius` 按控件高度的一半取半径，用在竖条上会变成梭形。竖条用
+  `FixedRadius` 加 `cornerRadii`。
+- **Construct 时机晚。** WidgetComponent 里控件的 Construct 要等第一次绘制才触发，晚于所属 Actor
+  的 BeginPlay。在 Construct 里做初始隐藏，会把 BeginPlay 之后马上显示的内容又藏起来。初始状态放在
+  `添加事件|用户界面|事件OnInitialized`，它在创建控件时运行一次。
+- **WidgetComponent 模板属性。** 用 ObjectTools 写 SCS 模板
+  `<资产>.<资产>_C:<组件名>_GEN_VARIABLE`，以下属性全部回读一致：
+  - `widgetClass`、`drawSize`、`space: World`、`pivot`；
+  - `bIsTwoSided`、`blendMode: Transparent`；
+  - `castShadow`、`translucencySortPriority`；
+  - `bodyInstance.collisionProfileName` / `collisionEnabled: NoCollision`。
+
+  眼前的界面要设成无碰撞，否则视线检测会打到它。组件用 `ActorTools.add_component` 添加。
+- **改已有控件的属性：** `umg_build.py` 只新建或追加，没有更新模式。改属性的路线是：
+  1. `GetWidgets` 取得该控件行的 `widget` / `slot` 引用；
+  2. `ObjectTools.set_properties` 写入；
+  3. `CompileWidgetBlueprint`；
+  4. 用 `mismatches` 回读比较。
+
+  往已有面板里加子控件，用 `under` + `children`（这次往两个 Border 里各加了一个 Overlay 和 4 个 Image）。
+- **运行时状态读不到。** PIE 中 `ObjectTools.get_properties` 能找到 WidgetComponent，但读不了它的
+  `widget` 属性，所以看不到运行中的控件实例。运行时状态靠控件自己的调试日志。
+- **视口截图不含控件。** 世界空间控件只在 PIE 里渲染，`CaptureViewport` 截的是编辑器世界，画面里
+  没有控件。截图办法见[共享约定](shared-conventions.md#evidence-and-logs)。
 
 ### 已确认的陷阱
 

@@ -113,6 +113,30 @@ calls, and `blueprint_lint.py --no-frames` passed on the result.
 - Bool members drop the `b` in node ids: `bOnlyUsable` is `变量|<分类>|获取OnlyUsable` with pin `bOnlyUsable`.
   Search with the unprefixed name. Own function calls are `调用函数|<Function>`; another class's are
   `类|<Class display name>|<Function>` with a `self` pin to wire.
+- Short words inside a function name are lowercased in its id: `PlaceAtYaw` is `调用函数|PlaceatYaw`,
+  `SnapToTarget` is `调用函数|SnaptoTarget` (`类|BPVRHUDLazyFollow|SnaptoTarget` from another class),
+  `UpdateFromAxis` is `UpdatefromAxis`. Match the catalog case-insensitively and use the id it returns.
+  A component variable's getter drops the underscore but keeps it in the pin: component `Widget_Compass` is
+  `变量|默认|获取WidgetCompass` with output pin `Widget_Compass`.
+- `find_node_types` can leave out a function another Blueprint gained in the same session. On UE 5.8.4,
+  `类|BPVRHUDHeadLocked|SetLowHealth` was missing from the TestDriver's catalog even after compiling both
+  Blueprints, while `get_node_type_pins` with that exact id returned its pins and a spec using it built and
+  compiled. When an expected cross-class id is absent, probe it with `get_node_type_pins` before redesigning.
+- Event outputs are not ordered for you: an Actor's Tick event has `then`, `DeltaSeconds` and
+  `OutputDelegate`. Name the pin (`tick.DeltaSeconds`); "the first non-exec output" picks OutputDelegate
+  and the wire fails. New Actor and Widget Blueprints start with unwired default events
+  (`K2Node_Event_<N>`: BeginPlay, ActorBeginOverlap, Tick / PreConstruct, Construct, Tick). A spec can
+  reuse one as a `node` only while it exists. A cleanup that deletes unwired defaults (for example after
+  a failed build was rolled back) removes the very events the retry names. Create them by id instead,
+  for example `添加事件|事件BeginPlay` and `添加事件|事件Tick` (live run 2026-11-29).
+- `Actor|GetActorOfClass` with `"pre_values": {"ActorClass": "/Game/.../BP_X.BP_X_C"}` types its
+  ReturnValue as that Blueprint. Its functions and variables (`类|BPX|...`) then wire straight to it
+  without a cast. `Pawn|GetControlRotation` and `Pawn|SetControlRotation` were built on the player
+  controller with `"declaring_class": "/Script/Engine.Controller"`.
+- Building a spec into a graph that already holds its nodes adds a second copy. The entry's exec output
+  moves to the new chain, and the old nodes stay behind unconnected; they compile without a warning. To
+  rebuild, delete every node except `K2Node_FunctionEntry_*` / `K2Node_FunctionResult_*` first. To change
+  a function's signature, `remove_function_graph(blueprint, graph_name)` and add it again.
 - Two loaded Blueprints with the same asset name (a copy in another folder) give every cross-class node
   the same id (`类|WBPInventoryScreen|获取Bar_Health` ×2), and create_node without a class picks the other
   copy: its `self` then refuses the wire. The builder stops on such shared targeted ids; give
@@ -134,6 +158,8 @@ calls, and `blueprint_lint.py --no-frames` passed on the result.
   the left of their consumer ([layout rules](blueprint-delivery-standards.md#4-readable-graph-layout)).
 - Nothing is saved, and nothing is rolled back: a failed write leaves the nodes already created.
   Read `build-report.json`, remove partial nodes (`delete_node`) and fix the spec before retrying.
+  A batch script can roll back itself by listing `find_nodes(graph, title="")` before the build and
+  deleting every node that was not there.
 - It does not create comment frames (those need Python Remote Execution) or variables and
   functions (use the tools in the table above first).
 

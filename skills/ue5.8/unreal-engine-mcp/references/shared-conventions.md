@@ -135,6 +135,23 @@ localized, which disables Epic's graph DSL
   report the answer. Material and VFX look reviews are visual questions; a logic
   change is not. Never capture the graph editor or an unrelated editor view as
   evidence, and do not retry a failing capture route in a loop.
+- **Capturing a PIE frame.** A minimized editor (observed on UE 5.8.4, 2026-11-29) does not render
+  an in-viewport PIE session, and none of the usual capture tools return it:
+  - SlateInspector `Snapshot` returns an empty string, and `Screenshot` returns empty data;
+  - `CaptureEditorImage` reports that it failed to capture any editor window;
+  - `CaptureViewport` (it needs `captureTransform` and a complete `annotations` object; zeros turn
+    the overlay off) renders the editor world, so PIE-only content such as world-space widgets is
+    missing.
+
+  `StartPIE` with `playMode: PlayMode_InEditorFloating` (`PlayMode_InNewWindow` is not a valid
+  value) opens a preview window that does render. Screenshot that window by the ref whose title
+  holds `预览` / `Preview`. It pops up on the user's desktop, so keep these runs few and say so.
+  To catch a moment, poll only the one log pattern that announces it, because querying every
+  pattern made each capture land about a second late.
+- **Background throttling changes runtime tests.** It also slows PIE itself, to about 3 fps
+  (0.333 s frames). Frame-dependent logic behaves differently than at full rate: a linear
+  `dt·speed` interpolation snaps in one frame. Log the frame interval with each sample and judge
+  timings with that tolerance; leave the setting to the user.
 - Debug drawing and on-screen prints are development aids; retain them when
   the user explicitly requests a debug/demo module.
 - Keep compile, structural readback, sampled editor evaluation and runtime

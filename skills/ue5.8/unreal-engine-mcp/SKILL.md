@@ -318,7 +318,7 @@ state which were actually completed.
 | Animation Blueprint, state machines and AI | [Animation and AI](references/animation-state-machines-mcp.md) |
 | Official background Python for an MCP gap | [Epic Python Remote Execution](references/official-python-remote.md) |
 | Writing an MCP executor for a plan (plan → batch) | [Porting legacy writers](references/porting-legacy-writers.md) |
-| Runtime cases: gameplay/ABP, UI/MVVM, GAS, registries, PCG and physics | [Runtime acceptance](references/runtime-acceptance.md) |
+| Runtime cases: gameplay/ABP, UI/MVVM, VR HUD follow, GAS, registries, PCG and physics | [Runtime acceptance](references/runtime-acceptance.md) |
 | Rules shared by all five UE skills | [Shared conventions](references/shared-conventions.md) |
 | MCP protocol, startup and discovery | [Built-in MCP](references/builtin-mcp.md) |
 | Official domains, useful developer tasks, plugin selection and hidden side effects | [Official capability map](references/official-capability-map.md) |
