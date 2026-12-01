@@ -1,6 +1,6 @@
 ---
 name: unreal-sequencer
-description: Build, inspect, verify and render Unreal Engine 5.8+ Level Sequences (Sequencer) through Epic's built-in MCP Sequencer toolsets - cinematics, cutscenes, camera shots and moves, camera cuts, look-at framing, focal length/focus/aperture animation, actor transform and skeletal animation tracks, fades, event tracks, master sequences with shot subsequences and Control Rig keys. Use when the user wants a cinematic, intro/outro, cutscene, trailer shot, camera fly-through, in-game sequence or wants an existing sequence reviewed or fixed. Needs the sibling skill unreal-engine-mcp (shared MCP client).
+description: Build, inspect, verify and render Unreal Engine 5.8+ Level Sequences (Sequencer) through Epic's built-in MCP Sequencer toolsets - cinematics, cutscenes, camera shots and moves, camera cuts, look-at framing, focal length/focus/aperture animation, actor transform and skeletal animation tracks, fades, event tracks, master sequences with shot subsequences and Control Rig keys, and how the game plays them - Level Sequence Actor/player settings, auto play, loops, play rate, input and HUD locks, Keep/Restore State, clock source, Blueprint triggers and OnFinished. Use when the user wants a cinematic, intro/outro, cutscene, trailer shot, camera fly-through, in-game sequence or wants an existing sequence reviewed or fixed. Needs the sibling skill unreal-engine-mcp (shared MCP client).
 ---
 
 # Unreal Sequencer
@@ -33,6 +33,10 @@ is only for a UI workflow the user asked for, never an automatic fallback. Run
 3. **Write a shot plan** per shot and one for the master
    ([shot plan format](references/shot-plan.md)) and validate offline:
    `python scripts/sequence_plan_apply.py plan.json`. Fix every error; read every warning.
+   The master plan also says how the game plays it ([playback control](references/playback-control.md)):
+   `playback` (clock, evaluation, every section's "When Finished") and `player` (a
+   `BP_<SeqCode>_<Name>_Player` LevelSequenceActor Blueprint with auto play, loops, rate, input/HUD
+   locks and the finish override), all written and read back in the background.
 4. **Check the editor's pace.** An unfocused editor with "Use Less CPU when in Background"
    on answers one tool call per ~0.33 s; off, ~0.02 s. The builder reports this as a `hint`.
    With the user's consent add `--unthrottle`: it turns the preference off for the build and
@@ -49,10 +53,13 @@ is only for a UI workflow the user asked for, never an automatic fallback. Run
    captures the level from each camera's first and last key pose without opening Sequencer or
    moving the user's viewport. It answers "is the camera pointed at the set, is something in the
    way"; it uses the viewport's field of view and shows nothing the sequence spawns.
-7. **Lint the result:** `python scripts/sequence_inspect.py /Game/.../LS_..._Master --project <Project> --out <session>/inspect --strict --recursive`
+7. **Lint the result:** `python scripts/sequence_inspect.py /Game/.../LS_..._Master --project <Project> --out <session>/inspect --strict --recursive --player /Game/.../BP_..._Player`
    (shot gaps/overlaps and shots without a sequence, camera-cut gaps/overlaps, unbound cuts,
-   unused cameras, empty tracks/sections, missing animations, keys outside the range). Without
-   Python Remote Execution it still reports the MCP structure and says what it could not read.
+   unused cameras, empty tracks/sections, missing animations, keys outside the range; and how it
+   plays and ends: a clock that ignores game pause, Keep State on a fade, spawn, camera cut or level
+   actor that the player does not restore, a player that plays another sequence, conditions forced
+   true in the editor, event tracks whose content MCP cannot read). Without Python Remote Execution
+   it still reports the MCP structure and says what it could not read.
 8. **Verify with state:** for an explicitly requested UI evaluation,
    `python scripts/sequence_sample.py /Game/.../LS_Name --allow-editor-ui --project <Project> --apply-report <session>/apply-report.json --out <session>/sample`.
    It checks camera/actor location, pitch/yaw/roll, focal length, manual focus and aperture
@@ -68,6 +75,8 @@ is only for a UI workflow the user asked for, never an automatic fallback. Run
    `python scripts/sequence_render.py /Game/.../LS_Name --allow-editor-ui --project <Project> --frames 30,100 --question "..." --out <session>/render`,
    then look at each image and report the answer (framing, readability, subject in frame).
 10. **Check gameplay integration** with the relevant [runtime cases](references/runtime-acceptance.md).
+   Wire the trigger and the `OnStop`/`OnFinished` handling on the player Blueprint with
+   `unreal-engine-mcp`'s `blueprint_build.py` ([recipe](references/playback-control.md#starting-and-stopping-it-from-blueprint)).
    Timeline samples do not prove the game's active camera, event firing, skeletal playback,
    fades or Finish/Stop/Skip/Abort cleanup.
 11. **Hand off:** sequence paths, shot table, verification numbers, render answers, open issues,
@@ -105,6 +114,17 @@ details, verified tool behaviour and gaps: [Sequencer MCP toolsets](references/s
   component pointer and the editor crashes when the sequence closes (isolated in a disposable project). Dotted
   paths may pass through struct properties only; `Editor.call` refuses the rest. Run crash-prone experiments in a
   disposable project, never in the user's.
+- **Never call `set_evaluation_type` or `set_clock_source` directly.** On UE 5.8.4 they set the
+  wrong value and return true: `FRAME_LOCKED` gives WithSubFrames and back, `TIMECODE` gives
+  RelativeTimecode, `CUSTOM` gives Timecode, an unknown name gives Tick. `Editor.call` refuses
+  them; `Editor.set_evaluation_type` / `set_clock_source` find the working argument and read back.
+  Only the root sequence's clock is used, and only `Tick` pauses with the game.
+- **A shot's start offset is in ticks.** `parameters.startFrameOffset` on a shot section counts
+  the shot sequence's tick resolution (15 frames at 30 fps / 24000 ticks = 12000);
+  `Editor.set_shot_offset` converts and reads back. `timeScale` cannot be written over MCP.
+- **Events cannot be authored over MCP.** An event track and its sections can be created, but
+  no tool writes a trigger's key times or the director-Blueprint function it calls, so such a track
+  fires nothing. Leave keyed events to the user in Sequencer, verify them in PIE, and say so.
 - **Batch keys.** `Editor.add_float_keys` writes up to 300 keys per ProgrammaticToolset
   script. A failing call fails the script and keeps the keys already written; nothing is
   retried, so read the channels back before deciding. Batching alone saves little while the
@@ -139,16 +159,17 @@ details, verified tool behaviour and gaps: [Sequencer MCP toolsets](references/s
 | Tool map, verified behaviour, background recipes, unused toolsets, gaps | [Sequencer MCP toolsets](references/sequencer-mcp-toolsets.md) |
 | Plan JSON for `sequence_plan_apply.py` | [Shot plan format](references/shot-plan.md) |
 | Brief, naming and folder layout, shot grammar, gameplay trigger, delivery checklist | [Cinematic delivery standards](references/cinematic-delivery-standards.md) |
+| Player, trigger, clock, "When Finished", shot offsets, events, conditions, timeline controls | [Playback control](references/playback-control.md) |
 | Gameplay lifecycle, events, bindings, time domains and render acceptance | [Runtime acceptance](references/runtime-acceptance.md) |
-| Blueprint side (Level Sequence Actor, events, logging) | `unreal-engine-mcp` [Blueprint delivery standards](../unreal-engine-mcp/references/blueprint-delivery-standards.md) |
+| Blueprint logging and graph authoring for the trigger | `unreal-engine-mcp` [Blueprint delivery standards](../unreal-engine-mcp/references/blueprint-delivery-standards.md), [graph builder](../unreal-engine-mcp/references/blueprint-programming-mcp.md#graph-builder) |
 | VFX or materials inside a shot | `niagara-vfx-artist`, `unreal-material-artist` |
 
 ## Scripts
 
 | Script | Does |
 | --- | --- |
-| `sequence_plan_apply.py` | validate a shot or master plan; with `--execute` build it in the background (`--unthrottle`, `--no-batch`), or with `--allow-editor-ui` in Sequencer |
-| `sequence_inspect.py` | read-only structure report and lint; `--recursive` follows shot sections |
+| `sequence_plan_apply.py` | validate a shot or master plan; with `--execute` build it in the background (`--unthrottle`, `--no-batch`), or with `--allow-editor-ui` in Sequencer; also the playback settings and the player Blueprint |
+| `sequence_inspect.py` | read-only structure, playback-settings report and lint; `--recursive` follows shot sections, `--player` reads the player Blueprint |
 | `sequence_preview.py` | background viewport captures from each camera's key poses (rough framing, no lens, no spawnables) |
 | `sequence_sample.py` | evaluate frames, record state, check against the plan (UI opt-in) |
 | `sequence_render.py` | PNG frames for a named visual question (UI opt-in) |

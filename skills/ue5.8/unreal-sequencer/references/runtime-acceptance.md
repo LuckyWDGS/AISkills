@@ -12,8 +12,11 @@ operations where available and mark unsupported runtime checks `not_run` or
 
 - Record the initiating controller/player, original ViewTarget, input/movement
   state, possessed pawn and every property the sequence owns. Identify the
-  sequence player's completion mode and section overrides; Restore State is
-  not a substitute for cleanup of gameplay side effects.
+  player's `finishCompletionStateOverride` and each section's "When Finished"
+  (`sequence_inspect.py --player` lists both); Restore State is not a substitute
+  for cleanup of gameplay side effects.
+- Natural end fires `OnStop` then `OnFinished` (with `pause_at_end`: `OnPause`
+  then `OnFinished`); an explicit Stop fires `OnStop` only. Count each.
 - Trigger the actual gameplay entry. Exercise natural finish, explicit Stop,
   Skip/jump-to-end, owner destruction and the feature's abort path separately.
   Test rapid re-entry while already playing, using the agreed restart/ignore rule.
@@ -26,7 +29,10 @@ operations where available and mark unsupported runtime checks `not_run` or
 ## SEQ.Events.Once — director events and scrub behavior
 
 - Give each gameplay event a stable beat/module ID. Play across it normally,
-  then test the intended skip, loop and reverse behavior independently.
+  then test the intended skip, loop and reverse behavior independently. The
+  track's `eventPosition` and `bFireEventsWhenForwards/Backwards` decide whether
+  skipping over a key fires it; its keys and endpoints cannot be read over MCP,
+  so this case is the only evidence that the events exist and fire.
 - Record event timestamps, receiver and counts. Expect the specified count per
   traversal; state-changing rewards/damage/spawns must follow the agreed
   idempotency rule. Bindings must resolve to the intended receiver instance.
@@ -49,8 +55,9 @@ operations where available and mark unsupported runtime checks `not_run` or
 
 ## SEQ.Time.Hierarchy — rational rates and boundary frames
 
-- Record root display rate and tick resolution, each subsection's start offset,
-  time scale and local playback range. Preserve rational rates (30000/1001 is
+- Record root display rate and tick resolution, each subsection's start offset
+  (in the shot's ticks; the inspector also shows frames), time scale and local
+  playback range, and the root clock: only `Tick` stops while the game is paused. Preserve rational rates (30000/1001 is
   different from 29.97); convert root time to local time explicitly.
 - Sample first, intermediate and last visible frames per shot, each cut boundary
   and relevant transition/animation interval. For end-exclusive ranges use

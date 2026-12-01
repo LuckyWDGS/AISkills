@@ -18,13 +18,19 @@ Verified behaviour (UE 5.8.4, see references/sequencer-mcp-toolsets.md):
   Its template is <sequence>:MovieScene_0.Default__<Class>_<N>; the lens lives on its CameraComponent.
 - With the editor preference "Use Less CPU when in Background" on, an unfocused editor answers one tool call
   per ~0.33 s (3 fps); off, ~0.02 s. Batch keys in one ProgrammaticToolset script (add_float_keys).
+- set_evaluation_type and set_clock_source map names to the wrong enum values and return true for anything
+  (verified 2026-11-30): FRAME_LOCKED sets WithSubFrames and back; TIMECODE sets RelativeTimecode, CUSTOM sets
+  Timecode, an unknown name sets Tick. Use Editor.set_evaluation_type / set_clock_source, which read back.
+- A shot section's parameters.startFrameOffset is in the shot sequence's tick resolution, not display frames.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 from contextlib import contextmanager
+from fractions import Fraction
 from typing import Any
 from uuid import UUID
 
@@ -48,6 +54,33 @@ PERFORMANCE_SECTION = {"containerName": "Editor", "categoryName": "General", "se
 THROTTLE_PROPERTY = "bThrottleCPUWhenNotForeground"
 KEYS_PER_SCRIPT = 300      # a throttled editor spends ~0.27 s per in-script call; stay well inside the client timeout
 LENS_PROPERTIES = {"focal": "currentFocalLength", "aperture": "currentAperture"}
+LEVEL_SEQUENCE_ACTOR = "/Script/LevelSequence.LevelSequenceActor"
+
+# Sequence-level settings, as get_evaluation_type / get_clock_source name them ("<UpdateClockSource.TICK: 0>").
+EVALUATION_TYPES = ("FRAME_LOCKED", "WITH_SUB_FRAMES")
+CLOCK_SOURCES = ("TICK", "PLATFORM", "AUDIO", "RELATIVE_TIMECODE", "TIMECODE", "PLAY_EVERY_FRAME", "CUSTOM")
+# Arguments that reach each value through Epic's setters, documented name first so a fixed engine still works.
+# Measured on UE 5.8.4 CL 58902052: the tools' own name tables are shifted. PLAY_EVERY_FRAME and CUSTOM have no route.
+EVALUATION_ARGS = {"FRAME_LOCKED": ("FRAME_LOCKED", "WITH_SUB_FRAMES"), "WITH_SUB_FRAMES": ("WITH_SUB_FRAMES", "FRAME_LOCKED")}
+CLOCK_ARGS = {"TICK": ("TICK",), "PLATFORM": ("PLATFORM",), "AUDIO": ("AUDIO",),
+              "RELATIVE_TIMECODE": ("RELATIVE_TIMECODE", "TIMECODE"), "TIMECODE": ("TIMECODE", "CUSTOM")}
+# Section "When Finished": the setter's names and the getter's enum names.
+COMPLETION_MODES = {"KeepState": "KEEP_STATE", "RestoreState": "RESTORE_STATE", "ProjectDefault": "PROJECT_DEFAULT"}
+
+
+def enum_name(value: Any) -> str | None:
+    """'<UpdateClockSource.PLATFORM: 1>' or 'UpdateClockSource.PLATFORM' -> 'PLATFORM'; None when it is not an enum string."""
+    match = re.match(r"^<?\s*[A-Za-z_]\w*\.([A-Z][A-Z0-9_]*)", str(value)) if isinstance(value, str) else None
+    return match.group(1) if match else None
+
+
+def canonical(value: Any, choices: Any) -> str:
+    """'frame_locked', 'FrameLocked' or 'FRAME_LOCKED' -> the matching choice; anything else is an error."""
+    key = re.sub(r"[^A-Za-z]", "", str(value)).upper()
+    for choice in choices:
+        if re.sub(r"[^A-Za-z]", "", choice).upper() == key:
+            return choice
+    raise ValueError(f"{value!r} is not one of {', '.join(choices)}")
 
 
 def object_ref(asset_path: str) -> dict[str, str]:
@@ -111,7 +144,11 @@ class Editor:
     def call(self, toolset: str, tool: str, **args: Any) -> Any:
         if toolset == SEQ_TOOLS and "binding" in args:
             valid_binding(args["binding"])
-        if tool == "set_property_name_and_path" and "." in str(args.get("property_path", ""))                 and not getattr(self, "_struct_path_ok", False):
+        if tool in ("set_evaluation_type", "set_clock_source") and not getattr(self, "_enum_route_ok", False):
+            raise RuntimeError(f"Refusing raw {tool}: on UE 5.8.4 it maps names to the wrong values and returns true "
+                               f"anyway. Use Editor.{tool}, which picks the working argument and reads the value back.")
+        if tool == "set_property_name_and_path" and "." in str(args.get("property_path", "")) \
+                and not getattr(self, "_struct_path_ok", False):
             # UE 5.8.4 stops resolving a path at an object/component pointer and treats that pointer as the
             # animated value: "CameraComponent.CurrentFocalLength" on an actor binding overwrote the actor's
             # CameraComponent pointer with key values and crashed the editor when the sequence closed.
@@ -607,3 +644,157 @@ class Editor:
         if not isinstance(data, dict) or "cameraBindingId" not in data:
             raise RuntimeError("Camera-cut binding property is unavailable; inspect the current official schema")
         return binding_id_data(data["cameraBindingId"])
+
+    # -- playback and scheduling ------------------------------------------------------------
+    def evaluation_type(self, sequence: dict[str, str]) -> str | None:
+        return enum_name(self.seq("get_evaluation_type", sequence=sequence))
+
+    def clock_source(self, sequence: dict[str, str]) -> str | None:
+        return enum_name(self.seq("get_clock_source", sequence=sequence))
+
+    def set_evaluation_type(self, sequence: dict[str, str], value: str) -> dict[str, Any]:
+        """FRAME_LOCKED or WITH_SUB_FRAMES, written through whichever argument produces it and read back."""
+        want = canonical(value, EVALUATION_TYPES)
+        return self._set_sequence_enum(sequence, want, "set_evaluation_type", "eval_type", EVALUATION_ARGS, self.evaluation_type)
+
+    def set_clock_source(self, sequence: dict[str, str], value: str) -> dict[str, Any]:
+        """TICK, PLATFORM, AUDIO, RELATIVE_TIMECODE or TIMECODE, read back. Only the root sequence's clock is used."""
+        want = canonical(value, CLOCK_SOURCES)
+        if want not in CLOCK_ARGS:
+            raise RuntimeError(f"No MCP route sets the clock source to {want} on UE 5.8.4: Epic's set_clock_source cannot "
+                               "reach it. Set it in the Sequencer UI.")
+        return self._set_sequence_enum(sequence, want, "set_clock_source", "clock_source", CLOCK_ARGS, self.clock_source)
+
+    def _set_sequence_enum(self, sequence: dict[str, str], want: str, tool: str, param: str,
+                           routes: dict[str, tuple[str, ...]], read: Any) -> dict[str, Any]:
+        before = read(sequence)
+        if before is None:
+            raise RuntimeError(f"{tool}: the current value is unreadable; refusing a write that cannot be verified")
+        if before == want:
+            return {"value": want, "changed": False}
+        self._enum_route_ok = True
+        try:
+            for argument in routes[want]:
+                self.seq(tool, sequence=sequence, **{param: argument})
+                if read(sequence) == want:
+                    return {"value": want, "changed": True, "before": before, "argument": argument}
+            for argument in routes.get(before, ()):          # put the previous value back before reporting
+                self.seq(tool, sequence=sequence, **{param: argument})
+                if read(sequence) == before:
+                    break
+        finally:
+            self._enum_route_ok = False
+        raise RuntimeError(f"{tool}: no argument produced {want} (it reads {read(sequence)} now); re-check the tool "
+                           "after an engine upgrade")
+
+    def completion_mode(self, section: dict[str, str]) -> str | None:
+        """KeepState, RestoreState or ProjectDefault (resolved from the sequence's DefaultCompletionMode at runtime)."""
+        name = enum_name(self.seq("get_section_completion_mode", section=section))
+        return next((mode for mode, enum in COMPLETION_MODES.items() if enum == name), None)
+
+    def set_completion_mode(self, section: dict[str, str], mode: str) -> bool:
+        """Set a section's "When Finished" and read it back; True when it was changed."""
+        want = canonical(mode, COMPLETION_MODES)
+        if self.completion_mode(section) == want:
+            return False
+        self.seq("set_section_completion_mode", section=section, completion_mode=want)
+        got = self.completion_mode(section)
+        if got != want:
+            raise RuntimeError(f"Completion mode readback is {got} for {short(section)}, expected {want}")
+        return True
+
+    def all_sections(self, sequence: dict[str, str]) -> list[tuple[str, dict[str, str], dict[str, str]]]:
+        """(owner, track, section) for every section on the sequence's own tracks and on its bindings' tracks."""
+        rows = []
+        for track in self.seq("get_tracks_on_sequence", sequence=sequence) or []:
+            rows += [("sequence", track, section) for section in self.seq("get_sections", track=track) or []]
+        for binding in self.seq("get_bindings", sequence=sequence) or []:
+            for track in self.seq("get_tracks_on_binding", binding=binding) or []:
+                rows += [(binding["bindingId"], track, section) for section in self.seq("get_sections", track=track) or []]
+        return rows
+
+    def apply_completion(self, sequence: dict[str, str], mode: str) -> dict[str, Any]:
+        """One "When Finished" for every section of the sequence, spawn sections included."""
+        want = canonical(mode, COMPLETION_MODES)
+        rows = self.all_sections(sequence)
+        changed = sum(self.set_completion_mode(section, want) for _, _, section in rows)
+        return {"mode": want, "sections": len(rows), "changed": changed}
+
+    def set_shot_offset(self, section: dict[str, str], sub_sequence: dict[str, str], offset_frames: int,
+                        loop: bool | None = None) -> dict[str, Any]:
+        """Start a shot section partway into its sequence (and optionally let it loop), read back.
+
+        parameters.startFrameOffset is counted in the shot sequence's tick resolution, so display frames are
+        converted with that sequence's own rates first.
+        """
+        tick = decoded(self.seq("get_tick_resolution", sequence=sub_sequence))
+        rate = decoded(self.seq("get_display_rate", sequence=sub_sequence))
+        per_frame = Fraction(tick["numerator"], tick["denominator"]) / Fraction(rate["numerator"], rate["denominator"])
+        ticks = int(offset_frames) * per_frame
+        if ticks.denominator != 1:
+            raise RuntimeError(f"{offset_frames} frames is not a whole number of ticks in {short(sub_sequence)}")
+        params: dict[str, Any] = {"startFrameOffset": {"value": int(ticks)}}
+        if loop is not None:
+            params["bCanLoop"] = bool(loop)
+        if self.call("ObjectTools", "set_properties", instance=section, values=json.dumps({"parameters": params})) is not True:
+            raise RuntimeError(f"Could not set the parameters of {short(section)}")
+        got = (decoded(self.call("ObjectTools", "get_properties", instance=section, properties=["parameters"])) or {}).get("parameters") or {}
+        offset = (got.get("startFrameOffset") or {}).get("value")
+        if offset != int(ticks) or (loop is not None and got.get("bCanLoop") is not bool(loop)):
+            raise RuntimeError(f"Shot parameters readback differs for {short(section)}: {got}")
+        return {"offset_frames": int(offset_frames), "offset_ticks": int(ticks), "loop": got.get("bCanLoop")}
+
+    def create_player(self, blueprint_path: str, sequence: dict[str, str], settings: dict[str, Any],
+                      replicate: bool | None = None) -> dict[str, Any]:
+        """A Blueprint subclass of LevelSequenceActor that plays `sequence` with these playbackSettings.
+
+        Its class defaults are written through ObjectTools, compiled and read back. Nothing is placed in a level;
+        an existing asset is never overwritten (it may already be placed and referenced).
+        """
+        path = blueprint_path.split(".")[0]
+        folder, name = path.rsplit("/", 1)
+        if self.asset_exists(path):
+            raise RuntimeError(f"{path} already exists; edit its playbackSettings with ObjectTools or choose a new path")
+        blueprint = self.call("BlueprintTools", "create", folder_path=folder, asset_name=name,
+                              asset_type={"refPath": LEVEL_SEQUENCE_ACTOR})
+        if not isinstance(blueprint, dict) or not str(blueprint.get("refPath", "")).startswith(path):
+            raise RuntimeError(f"BlueprintTools.create returned {blueprint!r} for {path}")
+        values: dict[str, Any] = {"levelSequenceAsset": sequence, "playbackSettings": settings}
+        if replicate is not None:
+            values["bReplicatePlayback"] = bool(replicate)
+        if self.call("ObjectTools", "set_properties", instance=blueprint, values=json.dumps(values)) is not True:
+            raise RuntimeError(f"Could not write the playback settings of {name}")
+        self.call("BlueprintTools", "compile_blueprint", blueprint=blueprint, warnings_as_errors=False)
+        got = self.read_player(path)
+        differs = settings_mismatches(settings, got.get("playbackSettings"), "playbackSettings")
+        target = (got.get("levelSequenceAsset") or {}).get("refPath") if isinstance(got.get("levelSequenceAsset"), dict) else None
+        if not target or target.split(".")[0] != sequence["refPath"].split(".")[0]:
+            differs.append(f"levelSequenceAsset is {target}")
+        if replicate is not None and got.get("bReplicatePlayback") is not bool(replicate):
+            differs.append(f"bReplicatePlayback is {got.get('bReplicatePlayback')}")
+        if differs:
+            raise RuntimeError(f"Player readback differs for {name}: " + "; ".join(differs))
+        return {"blueprint": blueprint["refPath"], "sequence": target, "settings": got["playbackSettings"],
+                "replicate": got.get("bReplicatePlayback")}
+
+    def read_player(self, blueprint_path: str) -> dict[str, Any]:
+        """The class defaults a LevelSequenceActor Blueprint plays with (its sequence and playbackSettings)."""
+        ref = object_ref(blueprint_path.split(".")[0])
+        data = decoded(self.call("ObjectTools", "get_properties", instance=ref,
+                                 properties=["levelSequenceAsset", "playbackSettings", "bReplicatePlayback"]))
+        if not isinstance(data, dict) or not isinstance(data.get("playbackSettings"), dict):
+            raise RuntimeError(f"{blueprint_path} has no readable playbackSettings; is it a LevelSequenceActor Blueprint?")
+        return data
+
+
+def settings_mismatches(want: Any, got: Any, path: str = "") -> list[str]:
+    """Where a read-back struct differs from the (partial) one written; floats compared with a tolerance."""
+    if isinstance(want, dict):
+        if not isinstance(got, dict):
+            return [f"{path}: read {got!r}"]
+        return [m for key, value in want.items() for m in settings_mismatches(value, got.get(key), f"{path}.{key}")]
+    if isinstance(want, bool) or isinstance(got, bool):
+        return [] if want is got else [f"{path}: wanted {want!r}, read {got!r}"]
+    if isinstance(want, (int, float)) and isinstance(got, (int, float)):
+        return [] if abs(want - got) <= 1e-4 * max(1.0, abs(want)) else [f"{path}: wanted {want!r}, read {got!r}"]
+    return [] if want == got else [f"{path}: wanted {want!r}, read {got!r}"]

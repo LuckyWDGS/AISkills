@@ -8,7 +8,9 @@
 The plan format is in references/shot-plan.md. The default build is a background build: no timeline is
 opened. It creates the sequence, spawnable cine cameras (transform keys, one static lens each, a tag and a
 "Cameras" folder), camera cuts, an optional fade track and, for a master, shot sections that play other
-sequences. Keys are written in one ProgrammaticToolset script per 300 keys.
+sequences (optionally starting partway in). Keys are written in one ProgrammaticToolset script per 300 keys.
+playback{} sets the evaluation type, the clock and every section's "When Finished"; player{} creates a
+LevelSequenceActor Blueprint with the playback settings the game plays the sequence with. Both are read back.
 
 Level-actor bindings (actors[]) and animated lens values act on the sequence open in Sequencer; a plan that
 needs them is refused before any write unless --allow-editor-ui selects the UI builder, which only the user
@@ -32,11 +34,11 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
 from sequencer_tools.plan import (  # noqa: E402
-    SPAWNABLE_KINDS, background_blockers, frame_rate, look_at_targets, normalize, resolve_camera_keys, spawnable_kind,
-    spawnable_positions, static_lens, validate,
+    SPAWNABLE_KINDS, background_blockers, frame_rate, look_at_targets, normalize, player_settings, resolve_camera_keys,
+    spawnable_kind, spawnable_positions, static_lens, validate,
 )
 
-SCHEMA_VERSION = "sequence_plan_apply/3"
+SCHEMA_VERSION = "sequence_plan_apply/4"
 CAMERA_FOLDER = "Cameras"
 
 
@@ -50,7 +52,7 @@ def build(plan: dict[str, Any], editor: Any, *, replace: bool = False, keep_open
     rate = frame_rate(seq_info["fps"])
     report: dict[str, Any] = {"sequence": path, "mode": "editor_ui" if allow_editor_ui else "background",
                               "cameras": {}, "shots": [], "actors": {}, "spawnables": {}, "audio": [], "targets": {},
-                              "subsequences": [], "fade": None, "saved": False}
+                              "subsequences": [], "fade": None, "playback": None, "player": None, "saved": False}
     if editor.call("EditorAppToolset", "IsPIERunning") is not False:
         raise RuntimeError("stop PIE before editing sequences")
     # Check the UI boundary before any asset write (including an optional backup).
@@ -73,6 +75,16 @@ def build(plan: dict[str, Any], editor: Any, *, replace: bool = False, keep_open
     for sub in plan.get("subsequences", []):
         if not editor.asset_exists(sub["sequence"].split(".")[0]):
             raise RuntimeError(f"sub-sequence {sub['sequence']} does not exist; build the shot sequences first")
+        if sub.get("offset_frame") and not sub.get("loop"):
+            inner = editor.seq("get_playback_range", sequence=object_ref(sub["sequence"].split(".")[0]))
+            inner = json.loads(inner) if isinstance(inner, str) else inner
+            if isinstance(inner, dict) and sub["offset_frame"] >= inner["end"] - inner["start"]:
+                raise RuntimeError(f"offset {sub['offset_frame']} skips the whole of {sub['sequence']} "
+                                   f"({inner['end'] - inner['start']} frames); shorten it or set loop")
+    player = plan.get("player")
+    if player and editor.asset_exists(player["path"]):
+        raise RuntimeError(f"player {player['path']} already exists; it is never overwritten (it may be placed in a "
+                           "level). Edit its playbackSettings with ObjectTools or choose a new path")
     if exists:
         if opened.get("refPath", "").split(".")[0] == path:
             raise RuntimeError("Cannot replace the currently open sequence; use a new candidate path to preserve its UI state.")
@@ -105,15 +117,49 @@ def build(plan: dict[str, Any], editor: Any, *, replace: bool = False, keep_open
             apply_subsequences(plan, editor, seq, report, object_ref)
             editor.seq("set_playhead_frame", frame=seq_info["start_frame"])
             editor.seq("force_evaluate")
+        finish(plan, editor, seq, report)
     else:
         with editor.unthrottled(unthrottle) as throttle:
             report["throttle"] = throttle
             populate_background(plan, editor, seq, positions, report, batch=batch)
             apply_subsequences(plan, editor, seq, report, object_ref)
-    apply_audio(plan, editor, seq, report)
+            finish(plan, editor, seq, report)
     if save:
         report["saved"] = editor.save_asset(path)
+        if report["player"]:
+            report["player"]["saved"] = editor.save_asset(plan["player"]["path"])
     return report
+
+
+def finish(plan: dict[str, Any], editor: Any, seq: dict, report: dict[str, Any]) -> None:
+    """Everything after the tracks exist: audio, then playback settings over all sections, then the player."""
+    apply_audio(plan, editor, seq, report)
+    apply_playback(plan, editor, seq, report)
+    apply_player(plan, editor, seq, report)
+
+
+def apply_playback(plan: dict[str, Any], editor: Any, seq: dict, report: dict[str, Any]) -> None:
+    """Evaluation type and clock through the read-back wrappers; one "When Finished" on every section."""
+    playback = plan.get("playback") or {}
+    if not playback:
+        return
+    result: dict[str, Any] = {}
+    if playback.get("evaluation"):
+        result["evaluation"] = editor.set_evaluation_type(seq, playback["evaluation"])
+    if playback.get("clock"):
+        result["clock"] = editor.set_clock_source(seq, playback["clock"])
+    if playback.get("completion"):
+        result["completion"] = editor.apply_completion(seq, playback["completion"])
+    report["playback"] = result
+
+
+def apply_player(plan: dict[str, Any], editor: Any, seq: dict, report: dict[str, Any]) -> None:
+    """The LevelSequenceActor Blueprint the game plays this sequence with (class defaults, read back)."""
+    player = plan.get("player")
+    if not player:
+        return
+    settings, replicate = player_settings(player)
+    report["player"] = editor.create_player(player["path"], seq, settings, replicate)
 
 
 def apply_cuts(plan: dict[str, Any], editor: Any, seq: dict, cameras: dict[str, dict[str, Any]],
@@ -217,9 +263,13 @@ def apply_subsequences(plan: dict[str, Any], editor: Any, seq: dict, report: dic
         return
     track = editor.seq("add_track_to_sequence", sequence=seq, track_type={"refPath": TRACK["shot"]})
     for sub in subs:
-        section = editor.add_shot_section(track, object_ref(sub["sequence"].split(".")[0]), sub["start_frame"], sub["end_frame"])
-        report["subsequences"].append({"sequence": sub["sequence"].split(".")[0], "start_frame": sub["start_frame"],
-                                       "end_frame": sub["end_frame"], "section": short(section)})
+        target = object_ref(sub["sequence"].split(".")[0])
+        section = editor.add_shot_section(track, target, sub["start_frame"], sub["end_frame"])
+        row = {"sequence": sub["sequence"].split(".")[0], "start_frame": sub["start_frame"],
+               "end_frame": sub["end_frame"], "section": short(section)}
+        if sub.get("offset_frame") or "loop" in sub:
+            row.update(editor.set_shot_offset(section, target, sub.get("offset_frame") or 0, sub.get("loop")))
+        report["subsequences"].append(row)
 
 
 def populate_background(plan: dict[str, Any], editor: Any, seq: dict, positions: dict, report: dict[str, Any], *,
@@ -372,7 +422,8 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:
             report["error"] = str(exc)
             report["target_sequence"] = plan["sequence"]["path"]
-            report["partial_asset_possible"] = any(c.get("tool", "").endswith(".create_level_sequence") for c in editor.calls)
+            report["partial_asset_possible"] = any(c.get("tool", "").endswith((".create_level_sequence", "BlueprintTools.create"))
+                                                   and "error" not in c for c in editor.calls)
         finally:
             report["seconds"] = round(time.monotonic() - started, 2)
             report["calls"] = len(editor.calls)

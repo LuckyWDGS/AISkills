@@ -38,7 +38,9 @@ Everything else works on an asset nobody has open. Verified live in the backgrou
 `add_track_to_sequence`, `add_section`, section range/bounds/pre-roll, all key tools,
 `add_root_folder`, `add_binding_to_folder`, `get_folder_contents`, `add_marked_frame`,
 `get_marked_frames`, `tag_binding`, `get_binding_tags`, `find_binding_by_tag`,
-`set_track_display_name`, `get_binding_id`, `get_section_properties`.
+`set_track_display_name`, `get_binding_id`, `get_section_properties`, `get/set_section_completion_mode`,
+`get_evaluation_type`, `get_clock_source` (their setters only through the `Editor` wrappers),
+`add_event_trigger_section`, `add_event_repeater_section`, `set/get/clear_track_condition`.
 
 ## Background recipe (default)
 
@@ -228,15 +230,17 @@ Discover the exact schema with `describe-tool` before the first use.
 | Tidy the outliner | `add_root_folder`, `add_binding_to_folder`, `add_track_to_folder`, `get_folder_contents`, `set_track_display_name` | no |
 | Bookmarks and stable handles | `add_marked_frame`, `find_marked_frame_by_label`, `tag_binding`, `find_bindings_by_tag`, `get_all_binding_tags` | no |
 | Remove work | `remove_binding`, `remove_track`, `remove_track_from_sequence`, `remove_section`, `remove_key_at_frame` | no |
-| Section behaviour | `set_section_ease_in/out`, `set_section_blend_type`, `set_section_completion_mode`, `set_section_pre_roll_frames`, `set_section_post_roll_frames` | no (pre-roll run live; the rest from source) |
-| Sequence settings | `set_evaluation_type`, `set_clock_source`, `set_tick_resolution`, `set_playback_range_locked`, `set_view_range`, `set_work_range` | no (from source) |
+| Section behaviour | `set_section_ease_in/out`, `set_section_blend_type`, `set_section_completion_mode`, `set_section_pre_roll_frames`, `set_section_post_roll_frames` | no (pre-roll and completion mode run live; the rest from source). Completion: `Editor.set_completion_mode` / `apply_completion` |
+| Sequence settings | `set_evaluation_type`, `set_clock_source` (**wrong values, see below**), `set_tick_resolution`, `set_playback_range_locked`, `set_view_range`, `set_work_range` | no. Use `Editor.set_evaluation_type` / `set_clock_source`; the rest from source |
 | Other key types and reads | `add_key_bool`, `add_key_integer`, `add_key_string`, `get_default_value`, `get_keys_by_index` | no |
 | Bake | `bake_transform`, `bake_channel_keys` | yes |
 | Reuse between sequences | `copy_bindings`/`paste_bindings`, `copy_tracks`/`paste_tracks`, `copy_sections`/`paste_sections`, `copy_folders`/`paste_folders` | yes; in the background use `AssetTools.duplicate` |
-| Events | `add_event_trigger_section`, `add_event_repeater_section` on a `MovieSceneEventTrack` | no (from source) |
+| Events | `add_event_trigger_section`, `add_event_repeater_section` on a `MovieSceneEventTrack`; track settings `eventPosition`, `bFireEventsWhenForwards/Backwards` through ObjectTools | no (run live). Keys and endpoints cannot be written ([events](playback-control.md#events)) |
 | Possessable repair | `add_actors_to_binding`, `replace_binding_with_actors`, `remove_invalid_bindings`, `fix_actor_references`, `rebind_component` | yes |
 | Spawnable/possessable conversion | `SequencerCustomBindingTools.convert_to_spawnable`, `convert_to_possessable`, `change_actor_template_class`, `save_default_spawnable_state` | yes |
-| Conditions | `SequencerConditionTools.set_track_condition`, `set_section_condition`, `set_track_row_condition` | no (from source) |
+| Conditions | `SequencerConditionTools.set_track_condition`, `set_section_condition`, `set_track_row_condition`; the condition's own properties through ObjectTools | no (track condition run live) |
+| Game playback | none: a `LevelSequenceActor` Blueprint's `playbackSettings` through ObjectTools (`Editor.create_player`), its graph through `blueprint_build.py` | no (run live; [playback control](playback-control.md)) |
+| Editor playback | `play`, `pause`, `play_to`, `set_playhead_frame`, `set_playback_speed`, `set_loop_mode`, `force_evaluate`, `set_camera_lock` | yes: the Sequencer tab only, never the game's player |
 | Animation in and out | `SequencerImportExportTools.export_anim_sequence`, `link_anim_sequence`, `import_fbx`, `export_fbx` | takes a world; not run |
 | Mute, solo, lock while reviewing | `SequencerOutlinerTools.set_node_muted`, `set_node_solo`, `set_node_locked` | yes |
 | Control Rig animation | `SequencerControlRigTools` (72 tools) | not run |
@@ -259,6 +263,20 @@ subsystem; treat it as a candidate until a live call confirms it.
 | Legacy capture defaults to 24 fps and starts cold | set `settings.use_custom_frame_rate` / `custom_frame_rate` to the sequence rate; render pre-roll frames before the wanted frame (motion blur and TAA otherwise smear a single cold frame) |
 | Render completion callback never fires | retain `OnRenderMovieStopped`; require a successful callback AND fresh, decoded expected-size PNGs under the run's unique token directory. Without a callback, report unknown completion and inspect activity before starting another capture |
 | Python key times | `key.get_time(unreal.MovieSceneTimeUnit.DISPLAY_RATE)` for display-rate frames |
+| `set_evaluation_type` sets the opposite value; `set_clock_source` sets RelativeTimecode for `TIMECODE`, Timecode for `CUSTOM`, Tick for anything unknown; both return true (verified 2026-11-30, the name tables in the toolset source are shifted) | `Editor.set_evaluation_type` / `set_clock_source`: documented name first, readback, working argument, old value restored on failure; `Editor.call` refuses the raw tools. PlayEveryFrame and Custom clocks have no route |
+| No tool writes an event trigger's keys or binds an event to a director-Blueprint function; the director Blueprint and the event channel are not visible to ObjectTools | none over MCP: keyed events are authored in Sequencer by the user and checked in PIE; the inspector reports each event track |
+| A shot section's `timeScale` (a time-warp variant) cannot be written through ObjectTools | set in Sequencer; `sequence_inspect.py` reports a non-1.0 scale |
+| No tool sets a shot's start offset | ObjectTools `parameters.startFrameOffset` in the shot's tick resolution (`Editor.set_shot_offset`) |
+| No tool creates or configures the game's sequence player | a `LevelSequenceActor` Blueprint with ObjectTools on its class defaults (`Editor.create_player`) |
+
+## Playback settings (verified 2026-11-30)
+
+Run in the disposable project without opening a timeline: two shots and a master with a 15-frame
+offset on its second shot, `playback` (frame locked, tick, restore state on 3 sections) and a player
+Blueprint, 58 calls for the master in 18.7 s throttled. Every value read back, the player's graph
+(custom event, `SequencePlayer`, `BindEventtoOnFinished`, `Play`) built and compiled, and the
+inspector flagged a Keep State fade only when no restoring player was given. Not run in PIE. Details:
+[playback control](playback-control.md).
 
 ## Crash: a property path through an object pointer (isolated 2026-11-25)
 

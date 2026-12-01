@@ -21,8 +21,16 @@ A master sequence lists its shots as sub-sequences instead of (or besides) camer
 
     {"sequence": {"path": "/Game/Cinematics/SEQ010_Intro/LS_SEQ010_Intro_Master", "fps": 30},
      "subsequences": [{"sequence": "/Game/Cinematics/SEQ010_Intro/Shots/LS_SEQ010_Intro_SH0010", "start": 0, "end": 4},
-                      {"sequence": "/Game/Cinematics/SEQ010_Intro/Shots/LS_SEQ010_Intro_SH0020", "start": 4, "end": 8}],
-     "fade": [{"time": 0, "value": 1}, {"time": 0.5, "value": 0}]}
+                      {"sequence": "/Game/Cinematics/SEQ010_Intro/Shots/LS_SEQ010_Intro_SH0020", "start": 4, "end": 8,
+                       "offset": 0.5, "loop": false}],
+     "fade": [{"time": 0, "value": 1}, {"time": 0.5, "value": 0}],
+     "playback": {"evaluation": "with_sub_frames", "clock": "tick", "completion": "restore_state"},
+     "player": {"path": "/Game/Cinematics/SEQ010_Intro/Blueprints/BP_SEQ010_Intro_Player", "disable_movement": true,
+                "disable_look": true, "hide_hud": true, "finish": "restore_state"}}
+
+"offset" starts a shot that far into its own sequence. "playback" sets the sequence's evaluation type and clock
+(only the root sequence's clock is used) and gives every section the same "When Finished". "player" creates a
+LevelSequenceActor Blueprint that plays this sequence with those playback settings (PLAYER_FIELDS).
 """
 
 from __future__ import annotations
@@ -41,6 +49,19 @@ SPAWNABLE_KINDS = {
     "skeletal_mesh": ("/Script/Engine.SkeletalMeshActor", "SkeletalMeshComponent0", "skeletalMeshAsset", "Characters"),
     "static_mesh": ("/Script/Engine.StaticMeshActor", "StaticMeshComponent0", "staticMesh", "Props"),
 }
+# playback{}: allowed values. PLAY_EVERY_FRAME and CUSTOM clocks have no MCP route on UE 5.8.4.
+PLAYBACK_CHOICES = {
+    "evaluation": ("frame_locked", "with_sub_frames"),
+    "clock": ("tick", "platform", "audio", "relative_timecode", "timecode"),
+    "completion": ("keep_state", "restore_state", "project_default"),
+}
+# player{}: plan key -> LevelSequenceActor playbackSettings field.
+PLAYER_FLAGS = {"auto_play": "bAutoPlay", "random_start": "bRandomStartTime", "disable_movement": "bDisableMovementInput",
+                "disable_look": "bDisableLookAtInput", "hide_player": "bHidePlayer", "hide_hud": "bHideHud",
+                "disable_camera_cuts": "bDisableCameraCuts", "pause_at_end": "bPauseAtEnd"}
+PLAYER_FINISH = {"none": "None", "keep_state": "ForceKeepState", "restore_state": "ForceRestoreState"}
+PLAYER_FIELDS = {"path", "loop", "play_rate", "start_offset", "finish", "replicate", *PLAYER_FLAGS}
+BLUEPRINT_PREFIX = "BP_"
 
 
 def finding(severity: str, rule: str, message: str, **detail: Any) -> dict[str, Any]:
@@ -135,7 +156,85 @@ def normalize(plan: dict[str, Any]) -> dict[str, Any]:
     for sub in plan.get("subsequences", []):
         sub["start_frame"] = to_frame(sub, fps, "start", "start_frame")
         sub["end_frame"] = to_frame(sub, fps, "end", "end_frame")
+        if sub.get("offset") is not None or sub.get("offset_frame") is not None:
+            sub["offset_frame"] = to_frame(sub, fps, "offset", "offset_frame")   # shots share the master's display rate
+    if isinstance(plan.get("playback"), dict):
+        plan["playback"] = {key: str(value).strip().lower() if isinstance(value, str) else value
+                            for key, value in plan["playback"].items()}
+    if isinstance(plan.get("player"), dict) and isinstance(plan["player"].get("finish"), str):
+        plan["player"]["finish"] = plan["player"]["finish"].strip().lower()
     return plan
+
+
+def player_settings(player: dict[str, Any]) -> tuple[dict[str, Any], bool | None]:
+    """(playbackSettings written on the player Blueprint, bReplicatePlayback or None) from a validated player{}."""
+    settings: dict[str, Any] = {field: bool(player[key]) for key, field in PLAYER_FLAGS.items() if key in player}
+    if "loop" in player:
+        settings["loopCount"] = {"value": int(player["loop"])}
+    if "play_rate" in player:
+        settings["playRate"] = float(player["play_rate"])
+    if "start_offset" in player:
+        settings["startTime"] = float(player["start_offset"])
+    if "finish" in player:
+        settings["finishCompletionStateOverride"] = PLAYER_FINISH[player["finish"]]
+    return settings, (bool(player["replicate"]) if "replicate" in player else None)
+
+
+def validate_playback(plan: dict[str, Any]) -> list[dict[str, Any]]:
+    """playback{}, player{} and shot offsets of a normalized plan."""
+    out: list[dict[str, Any]] = []
+    playback = plan.get("playback")
+    if playback is not None:
+        if not isinstance(playback, dict):
+            out.append(finding("error", "playback", "playback is an object: evaluation, clock, completion"))
+            playback = {}
+        for key, value in playback.items():
+            if key not in PLAYBACK_CHOICES:
+                out.append(finding("error", "playback", f"playback.{key} is not a setting; use {', '.join(PLAYBACK_CHOICES)}"))
+            elif value not in PLAYBACK_CHOICES[key]:
+                out.append(finding("error", "playback", f"playback.{key} must be one of {', '.join(PLAYBACK_CHOICES[key])}, got {value!r}"))
+        if playback.get("clock") not in (None, "tick"):
+            out.append(finding("warning", "clock_ignores_pause", f"clock {playback['clock']!r} does not honour game pause or "
+                               "time dilation; use 'tick' unless the sequence must keep running while the game is paused"))
+        if playback.get("clock") and "/Shots/" in str(plan.get("sequence", {}).get("path") or ""):
+            out.append(finding("warning", "clock_on_shot", "only the root sequence's clock is used; set it on the master"))
+    player = plan.get("player")
+    if player is not None:
+        if not isinstance(player, dict):
+            return out + [finding("error", "player", "player is an object with a path and playback settings")]
+        path = str(player.get("path") or "")
+        if not path.startswith("/Game/") or path.endswith("/") or "." in path.rsplit("/", 1)[-1]:
+            out.append(finding("error", "player_path", f"player.path must be a /Game/... asset path, got {path!r}"))
+        elif not path.rsplit("/", 1)[-1].startswith(BLUEPRINT_PREFIX):
+            out.append(finding("warning", "naming", f"the player is a Blueprint: name it {BLUEPRINT_PREFIX}<SeqCode>_<Name>_Player"))
+        if path.split(".")[0] == str(plan.get("sequence", {}).get("path", "")).split(".")[0]:
+            out.append(finding("error", "player_path", "player.path must differ from the sequence path"))
+        for key in sorted(set(player) - PLAYER_FIELDS):
+            out.append(finding("error", "player_field", f"player.{key} is not a setting; use {', '.join(sorted(PLAYER_FIELDS))}"))
+        for key in [k for k in (*PLAYER_FLAGS, "replicate") if k in player and not isinstance(player[k], bool)]:
+            out.append(finding("error", "player_field", f"player.{key} must be true or false"))
+        loop = player.get("loop", 0)
+        if isinstance(loop, bool) or not isinstance(loop, int) or loop < -1:
+            out.append(finding("error", "player_field", "player.loop is a whole number: 0 plays once, n repeats n times, -1 forever"))
+        rate = player.get("play_rate", 1.0)
+        if isinstance(rate, bool) or not isinstance(rate, (int, float)) or rate <= 0:
+            out.append(finding("error", "player_field", "player.play_rate must be a positive number"))
+        offset = player.get("start_offset", 0.0)
+        if isinstance(offset, bool) or not isinstance(offset, (int, float)) or offset < 0:
+            out.append(finding("error", "player_field", "player.start_offset is seconds from the start, not negative"))
+        elif offset and player.get("random_start"):
+            out.append(finding("warning", "player_field", "player.start_offset is ignored when random_start is on"))
+        if player.get("finish", "none") not in PLAYER_FINISH:
+            out.append(finding("error", "player_field", f"player.finish must be one of {', '.join(PLAYER_FINISH)}"))
+        if "/Shots/" in str(plan.get("sequence", {}).get("path", "")):
+            out.append(finding("warning", "player_on_shot", "the game plays the master; give the player to the master plan"))
+    for sub in plan.get("subsequences", []):
+        offset = sub.get("offset_frame")
+        if offset is not None and (isinstance(offset, bool) or not isinstance(offset, int) or offset < 0):
+            out.append(finding("error", "subsequence_offset", f"subsequence {sub.get('sequence')}: offset must not be negative"))
+        if "loop" in sub and not isinstance(sub["loop"], bool):
+            out.append(finding("error", "subsequence_offset", f"subsequence {sub.get('sequence')}: loop must be true or false"))
+    return out
 
 
 def validate(plan: dict[str, Any]) -> list[dict[str, Any]]:
@@ -257,7 +356,7 @@ def validate(plan: dict[str, Any]) -> list[dict[str, Any]]:
         previous_end = e_frame
     if ordered and end is not None and previous_end < end:
         out.append(finding("warning", "shot_gap", f"no shot between frames {previous_end} and {end}"))
-    return out
+    return out + validate_playback(plan)
 
 
 def background_blockers(plan: dict[str, Any]) -> list[dict[str, Any]]:

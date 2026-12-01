@@ -14,9 +14,11 @@ Write it and show it before building anything longer than one shot:
   start/end, and why the cut happens there.
 - **Subjects and staging:** which level actors are used (possessable) and which exist only in
   the sequence (spawnable); where they start and end.
-- **Trigger and exit:** how the game starts it (Level Sequence Actor + trigger, Blueprint
-  `Create Level Sequence Player` + `Play`, auto-play), whether input is disabled, what happens
-  on finish (return camera, resume input, events), and whether it must restore state.
+- **Trigger and exit:** how the game starts it (the player Blueprint placed in the level with
+  auto play, or a trigger that calls `Play` on its `SequencePlayer`, or `Create Level Sequence
+  Player` in code), whether it may be skipped, whether input, look and HUD are locked, whether it
+  pauses with the game (clock), what happens on `OnStop` and `OnFinished` (return camera, resume
+  input, gameplay calls), and what must be put back afterwards ("When Finished").
 - **Verification plan:** which frames prove which beat (sample numbers), which visual
   questions need a render.
 
@@ -32,14 +34,17 @@ sequence asset does not start with `LS_`.
     Shots/
         LS_<SeqCode>_<Name>_SH0010                       one Level Sequence per shot
         LS_<SeqCode>_<Name>_SH0020
-    Animations/   Audio/   Blueprints/                   only what belongs to this sequence
+    Blueprints/
+        BP_<SeqCode>_<Name>_Player                       LevelSequenceActor that plays the master
+    Animations/   Audio/                                 only what belongs to this sequence
 ```
 
 - **Codes:** sequences `SEQ010`, `SEQ020`; shots `SH0010`, `SH0020`. Step by ten so a shot can
   be inserted (`SH0015`) without renaming its neighbours. Zero-pad; never reuse a retired number.
-- **Assets:** `LS_` Level Sequence, `BP_` Blueprint (a trigger is
-  `BP_<SeqCode>_<Name>_Trigger`), `AS_` animation sequence, `CR_` Control Rig. ASCII names
-  without spaces; Chinese belongs in display labels and comments, not asset names.
+- **Assets:** `LS_` Level Sequence, `BP_` Blueprint (the player is `BP_<SeqCode>_<Name>_Player`;
+  a separate trigger volume is `BP_<SeqCode>_<Name>_Trigger`), `AS_` animation sequence, `CR_`
+  Control Rig. ASCII names without spaces; Chinese belongs in display labels and comments, not
+  asset names.
 - **Cameras** (binding display name): `CAM_<Shot>_<Letter>_<Framing>`, for example
   `CAM_SH0010_A_Wide`, `CAM_SH0010_B_Close`. The plan's camera `id` (`A_Wide`) becomes the
   binding tag, the stable handle for later edits.
@@ -99,14 +104,26 @@ sequence asset does not start with `LS_`.
 
 ## 5. Gameplay integration
 
-- Put a `LevelSequenceActor` in the level (or create the player in Blueprint) owned by a
-  clearly named Blueprint module with a Chinese frame; log start/finish through `DebugLog`.
-  It plays the master, not an individual shot.
+Details and the verified tool routes: [playback control](playback-control.md).
+
+- The game plays the master through `BP_<SeqCode>_<Name>_Player`, a `LevelSequenceActor`
+  Blueprint built from the master plan's `player{}` with its playback settings (auto play, loops,
+  rate, input/look/HUD locks, finish override). It is a clearly named Blueprint module with a
+  Chinese frame; log start, stop and finish through `DebugLog`.
+- Start and end in its graph: a trigger or a custom event calls `Play` on its `SequencePlayer`;
+  cleanup for every exit goes on `OnStop`, what belongs to a completed cutscene on `OnFinished`.
 - Bind level actors as possessables only when the sequence must move the real actor; keep
-  cameras and props that exist only for the shot as spawnables.
-- Set the sequence's "Restore State" when it must leave the level as it was.
-- Event tracks call Blueprint functions on the sequence director or bound actors; name the
-  events after the beat and log them.
+  cameras and props that exist only for the shot as spawnables. A game swaps in its own actors at
+  runtime by binding tag (`SetBindingbyTag`); the builder tags every camera and spawnable.
+- Leave the level as it was: there is no sequence-level "Restore State" switch in UE 5.8. Each
+  section's "When Finished" decides (`playback.completion`, Project Default = Restore State unless
+  the project changed it), and the player's `finish: "restore_state"` forces it for whatever is
+  still active at the end. Keep State on a fade, a spawn, a camera cut or a level actor outlives
+  the sequence; `sequence_inspect.py` flags it.
+- Use the `tick` clock so the cutscene pauses with the game, unless it must keep running.
+- Event tracks call functions on the sequence's director Blueprint. MCP cannot key them or bind
+  them, so they are authored in Sequencer by the user; name each event after its beat, log it, and
+  check its count in PIE.
 
 ## 6. Handoff
 
@@ -114,5 +131,8 @@ sequence asset does not start with `LS_`.
   subject).
 - Build mode per sequence (background or UI), sample results (pass/fail per key) where sampled,
   lint result, render answers with image paths.
+- How it plays: the player Blueprint and its settings, the clock, "When Finished" per sequence,
+  what starts it and what `OnStop`/`OnFinished` do; which of these ran in PIE and which were only
+  read back.
 - Open issues and what the user should check in the editor.
 - Save state: list unsaved assets; save only on the user's request.
