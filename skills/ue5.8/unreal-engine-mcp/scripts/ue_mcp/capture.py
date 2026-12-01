@@ -68,10 +68,17 @@ def capture_asset(client: Any, asset_path: str, out_png: Path) -> dict[str, Any]
 
 
 def capture_viewport(client: Any, out_png: Path, pose: dict[str, Any] | None = None) -> dict[str, Any]:
-    """One level-viewport frame, from ``pose`` when given, else from the current viewport camera."""
-    arguments: dict[str, Any] = {"annotations": NO_ANNOTATIONS, "bShowUI": False}
-    if pose:
-        arguments["captureTransform"] = pose
+    """One level-viewport frame, from ``pose`` when given, else from the current viewport camera.
+
+    UE 5.8.4 refuses CaptureViewport without captureTransform ("needs a default value"), so the current camera
+    is read with GetCameraTransform and passed explicitly; that read does not move the camera.
+    """
+    if not pose:
+        pose = unwrap_result(client.call_resolved_tool("EditorAppToolset", "GetCameraTransform", {}))
+        pose = {**pose, "scale": pose.get("scale") or {"x": 1, "y": 1, "z": 1}} if isinstance(pose, dict) else None
+        if not pose or "location" not in pose or "rotation" not in pose:
+            raise McpError(f"GetCameraTransform returned {pose!r}; pass an explicit pose")
+    arguments: dict[str, Any] = {"annotations": NO_ANNOTATIONS, "bShowUI": False, "captureTransform": pose}
     result = unwrap_result(client.call_resolved_tool("EditorAppToolset", "CaptureViewport", arguments))
     frame = save_image(result.get("image") or {}, out_png)
     frame.update(camera_location=result.get("cameraLocation"), camera_rotation=result.get("cameraRotation"),

@@ -70,7 +70,10 @@ is only for a UI workflow the user asked for, never an automatic fallback. Run
    spawnable keys and traces line of sight to a spawnable target. Sample each shot sequence:
    given a master it does not enter the shots and says so. Until it has run, a
    background build is verified by structure and readback only; say so.
-9. **Answer visual questions with renders**, never behaviour:
+9. **Answer visual questions with renders**, never behaviour. Inside a UI workflow the quickest
+   framing check is the viewport locked to the camera cuts (`set_camera_lock`) and captured per
+   frame: it uses each cine camera's lens and shows the spawnables, not the fade
+   ([looking through the shot](references/sequencer-mcp-toolsets.md#editor-side-side-effects)). For final frames:
    for an explicitly requested capture UI workflow,
    `python scripts/sequence_render.py /Game/.../LS_Name --allow-editor-ui --project <Project> --frames 30,100 --question "..." --out <session>/render`,
    then look at each image and report the answer (framing, readability, subject in frame).
@@ -107,8 +110,10 @@ details, verified tool behaviour and gaps: [Sequencer MCP toolsets](references/s
   component property tracks that `create_camera` builds in an open timeline.
 - `create_camera` / `add_actors` act on the sequence open in Sequencer: `open_sequence` first
   and restore the previous idle timeline when done; use these only in an explicit UI workflow.
-  `create_camera` also adds camera-cut sections and three camera property tracks; reuse them,
-  never add duplicates.
+  `create_camera` also adds camera-cut sections and three camera property tracks, and `add_actors`
+  gives a skeletal actor an empty animation track; reuse them, never add duplicates. After any
+  UI evaluation, a possessed skeletal actor keeps `animationMode = AnimationCustomMode`: put it back
+  before saving the level ([side effects](references/sequencer-mcp-toolsets.md#editor-side-side-effects)).
 - **Never route a property track through an object pointer.** A float track on an actor binding with the path
   `CameraComponent.CurrentFocalLength` does not animate the lens: UE 5.8.4 writes the key values over the actor's
   component pointer and the editor crashes when the sequence closes (isolated in a disposable project). Dotted

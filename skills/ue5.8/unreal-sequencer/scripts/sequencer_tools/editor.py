@@ -474,6 +474,20 @@ class Editor:
                 self.key("set_default_value", section=section, channel_name=channel, value=float(value))
         return section
 
+    def animation_section(self, binding: dict[str, Any], asset_path: str, start_frame: int, end_frame: int) -> dict[str, str]:
+        """A skeletal animation section on the binding's animation track, created only when the binding has none.
+
+        add_actors on a skeletal level actor already adds an empty animation track (UE 5.8.4); a second track would
+        leave that one empty. An existing empty section is reused the same way.
+        """
+        tracks = self.seq("find_tracks_by_type", binding=binding, track_type={"refPath": TRACK["skeletal"]}) or []
+        track = tracks[0] if tracks else self.seq("add_track_to_binding", binding=binding, track_type={"refPath": TRACK["skeletal"]})
+        sections = (self.seq("get_sections", track=track) or []) if tracks else []
+        section = sections[0] if sections else self.seq("add_section", track=track)
+        self.seq("set_section_animation", section=section, anim_sequence_path=asset_path)
+        self.seq("set_section_range", section=section, start_frame=int(start_frame), end_frame=int(end_frame))
+        return section
+
     def camera_property_sections(self, camera: dict[str, Any]) -> dict[str, dict[str, str]]:
         """{'focal'|'focus'|'aperture': section} on the camera component's existing float tracks."""
         found: dict[str, dict[str, str]] = {}

@@ -221,7 +221,7 @@ def apply_audio(plan: dict[str, Any], editor: Any, seq: dict, report: dict[str, 
 def apply_spawnables(plan: dict[str, Any], editor: Any, seq: dict, report: dict[str, Any], rows: list[list[Any]],
                      claimed: set[str]) -> None:
     """Characters and props that exist only in the sequence: mesh on the template, transform keys, animation section."""
-    from sequencer_tools.editor import TRACK, short
+    from sequencer_tools.editor import short
 
     folders: dict[str, Any] = {}
     for spawnable in plan.get("spawnables", []):
@@ -245,10 +245,7 @@ def apply_spawnables(plan: dict[str, Any], editor: Any, seq: dict, report: dict[
             info["keys"].append({"frame": key["frame"], "location": key["location"], "rotation": rotation})
         anim = spawnable.get("animation")
         if anim:
-            track = editor.seq("add_track_to_binding", binding=binding, track_type={"refPath": TRACK["skeletal"]})
-            anim_section = editor.seq("add_section", track=track)
-            editor.seq("set_section_animation", section=anim_section, anim_sequence_path=anim["asset"])
-            editor.seq("set_section_range", section=anim_section, start_frame=anim["start_frame"], end_frame=anim["end_frame"])
+            anim_section = editor.animation_section(binding, anim["asset"], anim["start_frame"], anim["end_frame"])
             info["animation"] = {"asset": anim["asset"], "section": short(anim_section),
                                  "start_frame": anim["start_frame"], "end_frame": anim["end_frame"]}
         report["spawnables"][spawnable["id"]] = info
@@ -314,7 +311,7 @@ def populate_background(plan: dict[str, Any], editor: Any, seq: dict, positions:
 def populate(plan: dict[str, Any], editor: Any, seq: dict, positions: dict, actors: dict,
              report: dict[str, Any]) -> None:
     """UI builder: create_camera / add_actors act on the sequence open in Sequencer."""
-    from sequencer_tools.editor import TRACK, short
+    from sequencer_tools.editor import short
 
     cameras: dict[str, dict[str, Any]] = {}
     for camera in plan.get("cameras", []):
@@ -361,10 +358,8 @@ def populate(plan: dict[str, Any], editor: Any, seq: dict, positions: dict, acto
             info["start_transform"] = current
         anim = entry.get("animation")
         if anim:
-            track = editor.seq("add_track_to_binding", binding=binding, track_type={"refPath": TRACK["skeletal"]})
-            section = editor.seq("add_section", track=track)
-            editor.seq("set_section_animation", section=section, anim_sequence_path=anim["asset"])
-            editor.seq("set_section_range", section=section, start_frame=anim["start_frame"], end_frame=anim["end_frame"])
+            # add_actors already gave a skeletal level actor an empty animation track: reuse it.
+            section = editor.animation_section(binding, anim["asset"], anim["start_frame"], anim["end_frame"])
             info["animation"] = short(section)
         report["actors"][label] = info
 

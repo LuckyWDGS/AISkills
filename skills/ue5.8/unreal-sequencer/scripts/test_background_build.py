@@ -196,7 +196,8 @@ class SpawnableAndAudioTests(unittest.TestCase):
         self.assertEqual(len(editor.add_float_keys.call_args.args[0]), (2 + 2 + 1) * 6)
         calls = [c.args[0] for c in editor.seq.call_args_list]
         self.assertFalse(set(calls) & UI_TOOLS)
-        self.assertEqual(calls.count("set_section_animation"), 1)
+        editor.animation_section.assert_called_once()
+        self.assertEqual(editor.animation_section.call_args.args[1:], ("/Game/Chars/AS_Walk", 0, 120))
 
     def test_audio_sections_default_to_the_sequence_end(self):
         report = apply.build(normalize(CHARACTER_PLAN), self.editor())

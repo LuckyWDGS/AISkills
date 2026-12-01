@@ -189,3 +189,13 @@ player's settings, shot offsets and loops, event-track settings and conditions, 
 `clock_ignores_pause`, `keep_state`, `player_sequence_mismatch`, `player_unreadable`,
 `condition_forced_in_editor`, `event_track` and `shot_time_scale` to the lint. None of this replaces
 running the sequence in the game.
+
+## Running it
+
+With the player placed in a saved level and its graph logging through `PrintString` (print to log):
+`EditorAppToolset.StartPIE({"bSimulate": false, "playMode": "PlayMode_InViewPort", "warmupSeconds": 1})`,
+poll `LogsToolset.GetLogEntries` for the player's lines, then `StopPIE`. Measured on a 58 s master
+(2026-11-30, disposable project, editor throttled so PIE ran at 3 fps): the BeginPlay line, then `OnStop` and
+`OnFinished` in the same frame 57.6 s later, in that order. The `Tick` clock keeps real time at a low frame
+rate. Calling a custom event such as a skip from outside needs a gameplay input or another actor; MCP has no
+tool that calls a Blueprint function in the PIE world.

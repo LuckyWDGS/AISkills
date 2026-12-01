@@ -29,6 +29,8 @@ class FakeClient:
         image = {"mimeType": "image/png", "data": base64.b64encode(PNG + bytes([len(self.calls)])).decode()}
         if tool == "CaptureAssetImage":
             return tool_result(image)
+        if tool == "GetCameraTransform":
+            return tool_result({"location": {"x": 5, "y": 6, "z": 7}, "rotation": {"pitch": -10, "yaw": 45, "roll": 0}})
         return tool_result({"image": image, "cameraLocation": {"x": 1, "y": 2, "z": 3},
                             "cameraRotation": {"pitch": 0, "yaw": 90, "roll": 0}, "cameraFOV": 90})
 
@@ -64,6 +66,15 @@ class CaptureTests(unittest.TestCase):
         # UE 5.8 rejects omitted optional arguments ("needs a default value").
         self.assertEqual(set(arguments), {"annotations", "bShowUI", "captureTransform"})
         self.assertEqual(arguments["annotations"], capture.NO_ANNOTATIONS)
+
+    def test_without_a_pose_the_current_camera_is_passed_explicitly(self):
+        client = FakeClient()
+        with tempfile.TemporaryDirectory() as folder:
+            frame = capture.capture_viewport(client, Path(folder) / "now.png")
+        self.assertEqual([call[1] for call in client.calls], ["GetCameraTransform", "CaptureViewport"])
+        sent = client.calls[1][2]["captureTransform"]
+        self.assertEqual((sent["location"]["x"], sent["rotation"]["yaw"], sent["scale"]), (5, 45, {"x": 1, "y": 1, "z": 1}))
+        self.assertEqual(frame["camera_fov"], 90)
 
     def test_failure_is_reported_not_raised(self):
         with tempfile.TemporaryDirectory() as folder:

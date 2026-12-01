@@ -88,7 +88,8 @@ create_camera(spawnable=True) -> binding              # + transform, spawn, came
 get_child_possessables(camera) -> CameraComponent binding -> get_tracks_on_binding
   (display names CurrentFocalLength, ManualFocusDistance, CurrentAperture) -> add_key_float(section, "None", ...)
 add_actors([actor]) -> binding; add_track_to_binding(binding, MovieScene3DTransformTrack) -> add_section
-add_track_to_binding(binding, MovieSceneSkeletalAnimationTrack) -> add_section -> set_section_animation -> set_section_range
+find_tracks_by_type(binding, MovieSceneSkeletalAnimationTrack)   # add_actors already made an empty one for a skeletal actor
+  -> add_section -> set_section_animation -> set_section_range    # Editor.animation_section; a second track stays empty
 set_playhead_frame(f); force_evaluate()               # evaluate, then read actors with ActorTools / ObjectTools
 restore previous idle root sequence/frame/speed/loop (or close our own new tab)
 ```
@@ -319,6 +320,19 @@ restore entry in `PackageRestoreData.json`; remove both while the editor is clos
 `open_sequence` opens the Sequencer tab in the user's editor and evaluating moves possessed
 actors; restoration must be checked, especially after events or custom completion
 modes. Closing a tab alone does not prove gameplay state restoration.
+
+- **A possessed skeletal actor keeps `AnimationCustomMode`.** After a UI build or any evaluation of a
+  sequence with an animation track on a level `SkeletalMeshActor`, its `SkeletalMeshComponent0.animationMode`
+  stayed `AnimationCustomMode` once the timeline was closed (4 of 4 times, 2026-11-30; transforms were
+  restored). The level is not always marked dirty, so a later save keeps it. Read it with ObjectTools after the
+  session, compare with the class default (`/Script/Engine.Default__SkeletalMeshActor.SkeletalMeshComponent0`,
+  `AnimationBlueprint`) or the value read before, and write it back before saving the level.
+- **Looking through the shot.** In a UI workflow, `set_camera_lock(true)` locks the level viewport to the camera
+  cuts and gives it the cine camera's lens: a `CaptureViewport` after `set_playhead_frame` + `force_evaluate`
+  returns the shot as framed (its `cameraFOV` matched every lens, 14 to 135 mm), with spawnables. It does not show
+  the fade track, and editor-only camera meshes and sprites (PlayerStart) are visible. Unlock and restore the
+  timeline afterwards. This is a framing check, not a render. `capture.py`/`capture_viewport` without a pose now
+  read the current camera with `GetCameraTransform` first; `CaptureViewport` refuses a call without a pose.
 `create_level_sequence` deletes an existing asset at the path. Use a candidate;
 `--replace` requires a distinct saved backup (`--backup-path` plus `--save`) and
 refuses the currently open asset. Save only the intended packages under the

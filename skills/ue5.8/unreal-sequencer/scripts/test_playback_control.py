@@ -200,6 +200,27 @@ class SectionAndPlayerTests(unittest.TestCase):
             editor(client).create_player(PLAYER, SEQ, {"bAutoPlay": True})
         self.assertNotIn("create", [name for name, _ in client.log])
 
+    def test_an_animation_section_reuses_the_track_add_actors_made(self):
+        calls = []
+
+        def seq(tool, **kw):
+            calls.append(tool)
+            if tool == "find_tracks_by_type":
+                return [{"refPath": "LS:Guard.Anim"}] if existing else []
+            if tool == "get_sections":
+                return []
+            if tool in ("add_track_to_binding", "add_section"):
+                return {"refPath": f"LS:{tool}"}
+            return True
+        e = editor(FakeClient())
+        e.seq = seq
+        for existing in (True, False):
+            calls.clear()
+            with self.subTest(existing=existing):
+                e.animation_section({"bindingId": "B"}, "/Game/A/AS_Idle", 0, 240)
+                self.assertEqual("add_track_to_binding" in calls, not existing)
+                self.assertEqual(calls[-2:], ["set_section_animation", "set_section_range"])
+
     def test_settings_mismatches_name_the_field(self):
         self.assertEqual(settings_mismatches({"playRate": 1.0, "loopCount": {"value": 2}}, {"playRate": 1.0000001, "loopCount": {"value": 2}}), [])
         self.assertEqual(settings_mismatches({"bAutoPlay": True}, {"bAutoPlay": 1}, "s"), ["s.bAutoPlay: wanted True, read 1"])
