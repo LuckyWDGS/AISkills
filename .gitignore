@@ -5,6 +5,9 @@ skills/*/.codex/session/
 # Local generated/cached files
 **/__pycache__/
 *.pyc
+# .NET build output (dotnet build next to a .csproj in a skill's scripts)
+skills/**/bin/
+skills/**/obj/
 Thumbs.db
 .DS_Store
 
