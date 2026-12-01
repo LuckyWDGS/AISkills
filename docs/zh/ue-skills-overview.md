@@ -13,7 +13,7 @@
 | [unreal-engine-mcp](unreal-engine-mcp.md) | 官方 MCP 连接、蓝图编程、开发查错 | 蓝图连线、动画蓝图、状态机、PCG、场景资产、日志与源码导航 | Python 标准库；编辑器操作需要 UE |
 | [unreal-material-artist](unreal-material-artist.md) | 材质、Shader、贴图和参数契约 | 材质图、MI/MID/MPC、HLSL、Substrate、导入设置、成本审查 | 编辑器连接依赖 `unreal-engine-mcp`；图像工具需要 Pillow |
 | [niagara-vfx-artist](niagara-vfx-artist.md) | 特效整体设计、系统制作与接入 | 爆炸、闪电、花瓣、烟火、拖尾、Bounds 与剔除 | 编辑器连接依赖 `unreal-engine-mcp`；Flipbook builder 依赖 `vfx-flipbook-generator` |
-| [unreal-sequencer](unreal-sequencer.md) | 镜头、演出和序列检查 | 摄像机、切镜、骨骼动画轨、焦距与对焦、运行恢复 | 编辑器连接依赖 `unreal-engine-mcp`；图像证据检查需要 Pillow |
+| [unreal-sequencer](unreal-sequencer.md) | 镜头、演出和序列检查 | 摄像机、切镜、骨骼动画轨、焦距与对焦、播放器与结束状态、运行恢复 | 编辑器连接依赖 `unreal-engine-mcp`；图像证据检查需要 Pillow |
 | [vfx-flipbook-generator](vfx-flipbook-generator.md) | 序列帧贴图制作与静态检查 | 视频抽帧、补帧计划、透明度检查、图集打包、SubUV 交接 | 本地处理需 Pillow；视频抽帧需 FFmpeg；UE 接入使用其他 UE 技能 |
 
 PCG、动画蓝图和状态机已归入 `unreal-engine-mcp`，不需要另装同类桥接技能。
