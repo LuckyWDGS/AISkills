@@ -183,7 +183,7 @@ Load only the relevant reference files:
 - `references/audience-preferences.md`: male/female target-aesthetic modules without stereotypes.
 - `references/prompt-library-zh.md`: copyable Chinese positive-only prompt cards and starter examples.
 - `references/cultural-fashion-portrait.md`: Japan/Korea/China-inspired adult portrait, qipao, kimono, hanfu, new-Chinese styling, travel and scenery portrait modules.
-- `references/anime-heroine-design.md`: original anime heroine, IP-inspired-but-original character, key visual, poster, and motion-first-frame modules.
+- `references/anime-heroine-design.md`: original anime heroines, face-preserving wardrobe changes, the approved Cancer portrait, key visuals, posters, and motion-first-frame modules.
 - `references/xianxia-purple-anime-poster.md`: purple moonlit xianxia anime heroine poster style, calligraphy layout, reference-face transfer, and transparent text placement.
 - `references/inspiration-case-map.md`: reusable pattern map inspired by public prompt collections, including doodle lifestyle, travel journal, cafe action portrait, neon portrait, ad storyboard, and product hero ideas.
 - `references/advanced-case-patterns.md`: deeper reusable case patterns from prompt collections, including vintage camera LCD, realistic vertical portraits, Y2K Japanese posters, watercolor travel, miniature travel worlds, beach fashion, brand identity portraits, scrapbook beverage/cafe posters, papercut dioramas, stickers, study infographics, mecha key visuals, and food/storyboard layouts.
