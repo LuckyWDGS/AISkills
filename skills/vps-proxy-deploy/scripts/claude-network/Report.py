@@ -144,4 +144,6 @@ def render(state, host_logs, local_logs):
     table(lines,"可归属到 Cowork 虚拟机的 NAT 连接",("UTC 时间","客体地址","目标地址","目标端口"),nat[:15],"当前样本没有可归属记录")
     lines.extend(["","报告显示近期样本。短连接可能落在两次 FlClash 采样之间，缺少记录不能证明客体没有联网。",
                   "","Windows 日志位于 "+str(host_logs)+"。FlClash 日志位于 "+str(local_logs)+"。"])
+    if (APP/"七天联网监测.md").is_file():
+        lines.extend(["","[查看最近七天的联网和采集覆盖记录](七天联网监测.md)"])
     write_file(APP/"网络监测报告.md",("\n".join(lines)+"\n").encode("utf-8"))

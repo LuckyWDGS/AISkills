@@ -14,6 +14,7 @@ import time
 import urllib.parse
 import sqlite3
 import subprocess
+import sys
 from FlClashPolicy import APP, DOMAINS, GROUP, ROOT, run, write_file
 from LocalDns import DnsBridge
 from Report import render
@@ -243,11 +244,20 @@ def watch(launcher):
     pending={}
     sockets=HostFlows()
     tick=0
+    history=None
     selected=None
     last_health=None
     guests=set()
     pids=set()
     while True:
+        if tick%60==0 and (history is None or history.poll() is not None):
+            helper=Path(__file__).with_name("History.py")
+            if helper.is_file():
+                try:
+                    history=subprocess.Popen([sys.executable,"-B",str(helper),"--parent",str(os.getpid())],
+                        creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
+                except OSError:
+                    pass
         state={"utc":utc(),"monitorPid":os.getpid(),"localDns":dns.state,
                "coreLog":events.state,"observationDrops":events.dropped}
         try:
