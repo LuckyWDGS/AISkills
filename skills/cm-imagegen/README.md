@@ -74,7 +74,7 @@ GIF 按 [原生优先与回退规则](references/gif-routing.md) 执行。原生
 
 ## 验证与边界
 
-已归档的模型对比、画幅测试、SVG/GIF 请求及网关排查见 [测试归档](local-tests/README.md)，统一浏览入口为 [index.html](local-tests/index.html)。这些记录反映测试当时的服务行为，保留原图和请求证据；当前可用性仍需实际验证。
+2026-11-04 至 11-08 的模型对比、画幅测试、SVG/GIF 请求及网关排查结论见 [测试结论摘要](references/test-findings.md)。这些结论反映测试当时的服务行为，当前可用性仍需实际验证。原图、请求记录和画廊只保存在测试机本地的 `local-tests/`，因含网关地址未纳入版本库。
 
 运行离线测试：
 

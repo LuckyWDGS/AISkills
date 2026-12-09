@@ -51,4 +51,4 @@ PNG、JPEG、WebP 用于常规位图。GIF 需要所选模型的 GIF preview 权
 
 安装和完整使用方法见 [中文使用说明](../../skills/cm-imagegen/README.zh-CN.md)，参数、互斥条件及方图／横图／竖图测试见 [格式与尺寸规则](../../skills/cm-imagegen/references/formats-and-sizes.md)。技能执行规则以 [SKILL.md](../../skills/cm-imagegen/SKILL.md) 为准。
 
-历史模型评分、画幅实测、SVG/GIF 与网关排查已集中保存在 [测试归档](../../skills/cm-imagegen/local-tests/README.md)，其中保留原图、提示词和请求记录。
+历史模型评分、画幅实测、SVG/GIF 与网关排查的结论见 [测试结论摘要](../../skills/cm-imagegen/references/test-findings.md)。原图、提示词和请求记录只保存在测试机本地，不随仓库分发。
