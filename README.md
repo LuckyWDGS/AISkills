@@ -4,7 +4,7 @@ Personal Codex skills managed as a single repository.
 
 ## Quick skill picker
 
-This repository contains 18 Codex skill packages. You can simply describe the
+This repository contains 14 Codex skill packages. You can simply describe the
 task in natural language; Codex selects a matching skill when available. For
 an explicit request, write `$<skill-name>` in the prompt, for example
 `$unreal-engine-mcp inspect the open UE 5.8 editor and report PIE state`.
@@ -17,21 +17,18 @@ Choose by intent:
   prompt direction, trend/content strategy, or image-to-video planning.
 - Use [portrait-recipe-studio](skills/portrait-recipe-studio/SKILL.md) when explicitly
   requesting its portrait and clothing prompt recipes.
-- Prepare or publish Douyin content with
-  [douyin-ai-publisher](skills/douyin-ai-publisher/README.md); actual publication
-  requires a specific user instruction and a logged-in creator account.
-- Research Douyin AI creators and develop an original direction, pilot package,
-  and feedback loop with [douyin-ai-creator-lab](skills/douyin-ai-creator-lab/SKILL.md).
-- Build characters, storyboards, or VFX assets: combine
-  `fantasy-character-design`, `short-video-storyboard`,
-  `niagara-vfx-artist`, and `vfx-flipbook-generator` as appropriate.
+- Short video for Douyin, Bilibili, YouTube and TikTok (`douyin-ai-creator-lab`,
+  `short-video-storyboard`, `ai-video-prompt-director` and the four platform
+  publishers) is maintained in the ClaudeMovie project under `.claude/skills/`,
+  together with the editing code. Refer to those skills by name from here.
+- Build characters or VFX assets: combine `fantasy-character-design`,
+  `niagara-vfx-artist`, and `vfx-flipbook-generator` as appropriate; hand a
+  locked character to `short-video-storyboard` (ClaudeMovie) for video boards.
 - Work in Unreal Engine: start with `unreal-engine-mcp`; use
   `unreal-material-artist` for materials/shaders, `niagara-vfx-artist` for
   Niagara systems.
 - Deploy or troubleshoot an owned VPS proxy and subscription with
   [vps-proxy-deploy](skills/vps-proxy-deploy/SKILL.md).
-- Compile screenplay director packages into video prompts with
-  [ai-video-prompt-director](skills/ai-video-prompt-director/SKILL.md).
 - Prepare and publish a specifically authorized Xiaohongshu note, or review
   note performance read-only, with
   [xiaohongshu-content-publisher](skills/xiaohongshu-content-publisher/SKILL.md).
