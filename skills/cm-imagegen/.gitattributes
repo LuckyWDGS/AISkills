@@ -1,5 +1,2 @@
 * text=auto eol=lf
 *.png binary
-
-# Preserve archived evidence bytes for SHA256 verification.
-local-tests/** -text
