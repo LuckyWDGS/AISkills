@@ -13,7 +13,7 @@ This skill is independent from `short-video-storyboard`. Use this skill to defin
 
 ## 人物三视图同图面部规则（条件启用）
 
-仅当本次制作或修订人物全身三视图、转面图或含三视图的身份板时，读取并执行 [人物三视图与面部同图标准](references/character-turnaround-face-standard.md)：同一图内保留完整等比例的中性全身正面、严格90度侧面、背面，并增加足够大的同身份中性头肩面部近景。保持项目画风，非写实角色不改成真人摄影；普通头像、单幅立绘、纯服装/道具/环境或无人视频不启用，不回溯重生成旧资产。人审板与正式视频输入分开：导出干净单人全身图，脸部需要时再导出面部裁图；四个展示不代表四个人。
+仅当本次制作或修订人物全身三视图、转面图或含三视图的身份板时，读取并执行 image-generation-director 的 [人物三视图与面部同图标准](../image-generation-director/references/character-turnaround-face-standard.md)。标准只在那里维护一份；普通头像、单幅立绘、纯服装/道具/环境或无人视频不启用。
 
 ## Decision Tree
 

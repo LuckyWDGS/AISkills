@@ -2,7 +2,7 @@
 
 ## Three-View Module
 
-For a sheet that includes character turnarounds, read [the same-image face standard](character-turnaround-face-standard.md) and include its prompt module in the full-sheet prompt and the ready examples below. Their old left-hero/right-turnaround arrangement is optional: the final single image must retain three complete equally scaled bodies and a large clear neutral head-and-shoulders face region; optional art must not shrink these. Keep all four depictions in the project art style. Apply this to the full review board, never to a clean single-view export.
+For a sheet that includes character turnarounds, read [the same-image face standard](../../image-generation-director/references/character-turnaround-face-standard.md) and include its prompt module in the full-sheet prompt and the ready examples below. Their old left-hero/right-turnaround arrangement is optional: the final single image must retain three complete equally scaled bodies and a large clear neutral head-and-shoulders face region; optional art must not shrink these. Keep all four depictions in the project art style. Apply this to the full review board, never to a clean single-view export.
 
 ## 1. Full Character Sheet Prompt Formula
 

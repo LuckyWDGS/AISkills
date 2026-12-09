@@ -13,7 +13,7 @@ expression: "small confident closed-mouth smile, both eyes visible"
 lighting: "bright natural sunlight"
 aspect_ratio: "2:3"
 requested_size: "1024x1536"
-quality: "high"
+quality: null # 留空即用 cm-imagegen 当前默认档位
 platform_intent: ["xiaohongshu", "toutiao"]
 # 比例为创作选项，不是当前平台强制规格；发布规则须另行实时确认。
 references: [] # 每项: {id, asset_id, project_relative_path, sha256, roles, priority, crop}
@@ -22,7 +22,7 @@ targeted_corrections: []
 generation:
   timestamp: null
   command: null # 清除凭据；路径使用项目相对路径或运行时变量
-  requested_model: "gpt-image-2.5-sunburst"
+  requested_model: null # 留空即用 cm-imagegen 当前默认；用户点名型号时填写
   requested_controller: null
   api_route: null
   cli_success: null

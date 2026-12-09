@@ -2,7 +2,7 @@
 
 ## Character Three-View Priority
 
-When the deliverable includes character turnarounds, first read [the same-image face standard](character-turnaround-face-standard.md). Use one image with three complete, equally scaled neutral full-body front/strict-90-degree-side/back views and a separate large neutral head-and-shoulders face region. Reserve real space for all four depictions of one identity; move optional hero art, eye macros, palette or props elsewhere if needed. Preserve the project rendering style. The older tall-board arrangement below is only usable if it still passes this coverage and readability gate; three tiny bodies plus a tiny face do not pass.
+When the deliverable includes character turnarounds, first read [the same-image face standard](../../image-generation-director/references/character-turnaround-face-standard.md). Use one image with three complete, equally scaled neutral full-body front/strict-90-degree-side/back views and a separate large neutral head-and-shoulders face region. Reserve real space for all four depictions of one identity; move optional hero art, eye macros, palette or props elsewhere if needed. Preserve the project rendering style. The older tall-board arrangement below is only usable if it still passes this coverage and readability gate; three tiny bodies plus a tiny face do not pass.
 
 ## Default Tall Board
 

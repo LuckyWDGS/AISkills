@@ -36,14 +36,14 @@ scene: null
 framing: null
 aspect_ratio: "2:3"
 requested_size: "1024x1536"
-quality: "high"
+quality: null # 留空即用 cm-imagegen 当前默认档位
 reference_ids: [] # Select current look references, do not inherit historical A/B by default
 inherit: []
 change: []
 reference_map: "reference-map.json"
 positive_prompt_file: null
 generation:
-  requested_model: "gpt-image-2.5-sunburst"
+  requested_model: null # 留空即用 cm-imagegen 当前默认；用户点名型号时填写
   controller: null
   route: null
   success: null
