@@ -12,7 +12,7 @@ Use this skill to turn explicit design references into working UI with visual fi
 ## Entry Rules
 
 - Use this skill only when the user's text explicitly identifies an image, screenshot, mockup, prototype, design file, or reference as the UI target.
-- If the request is about what a feature should contain, how it connects to related functionality, or whether a design/reference is needed, use `$feature-experience` first and this skill only when a visual design target exists.
+- If the request is about what a feature should contain, how it connects to related functionality, or whether a design/reference is needed, use `$feature-experience` first and this skill only when a visual design target exists. A reference that `$feature-experience` generated and accepted is such a target, and the reference-generation rules below also govern the references it generates.
 - Do not treat an arbitrary uploaded image as a design reference without explicit user intent.
 - If a project-local skill or `AGENTS.md` adds stricter rules, follow those rules in addition to this workflow.
 - If the project is explicitly a skill/workflow evaluation harness, treat implementation as evidence for improving the skill, not as product delivery. Each code change should prove whether the design-to-code guardrails work and should produce a skill/process update when the guardrails fail.
