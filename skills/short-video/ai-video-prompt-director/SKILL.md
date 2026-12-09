@@ -1,6 +1,6 @@
 ---
 name: ai-video-prompt-director
-description: 把已确定的剧情或环境片节拍编译成可直接复制的AI视频提示词——最小多模态参考与唯一空间锚点、空间与动作、对白/旁白归属、切点和稳定收尾，按MiniMax H3或豆包Seedance适配，并按实片偏差单层修订。用于写提示词、改提示词、参考串场、对白错人、镜头不服从、尾段漂移和连续性问题，人物短剧与无人环境片均适用。不用于选题研究、对标拆片、Muse实际生成剪辑、配音或发布（交douyin-ai-creator-lab和各发布Skill）。
+description: 把已确定的剧情或环境片节拍编译成可直接复制的AI视频提示词——最小多模态参考与唯一空间锚点、空间与动作、对白/旁白归属、切点和稳定收尾，按MiniMax H3或豆包Seedance适配，并按实片偏差单层修订。用于写提示词、改提示词、参考串场、对白错人、镜头不服从、尾段漂移和连续性问题，人物短剧与无人环境片均适用；也负责静图/首尾帧/分镜板转图生视频、动态壁纸和Live Photo提示词。不用于选题研究、对标拆片、Muse实际生成剪辑、配音或发布（交douyin-ai-creator-lab和各发布Skill），也不画分镜板和首帧（交short-video-storyboard）。
 ---
 
 # AI 视频提示词导演
@@ -10,7 +10,7 @@ description: 把已确定的剧情或环境片节拍编译成可直接复制的A
 ## 边界
 
 - **本Skill管**：动作、空间、参考职责、声音归属、镜头衔接、复制正文，以及按实片偏差修提示词。
-- **上游**：观看承诺、选题、原创方向、制作授权来自douyin-ai-creator-lab的`pilot_brief`，或用户/项目剧本。缺故事或观看承诺时回上游，不用提示词补。
+- **上游**：观看承诺、选题、原创方向、制作授权来自douyin-ai-creator-lab的`pilot_brief`，或用户/项目剧本；分镜节拍、`video-handoff.json`和干净首尾帧来自short-video-storyboard；单张静图可来自image-generation-director或用户。缺故事或观看承诺时回上游，不用提示词补。
 - **下游**：实际生成、剪辑、配音和验收记录由执行方完成（Muse流程在creator-lab）。本Skill只判断偏差属于哪一层、提示词怎样改。提示词设计不授权提交视频任务。
 - 输入检查与`prompt_package`格式见[交接合同](references/handoff-contract.md)。
 
@@ -21,6 +21,7 @@ description: 把已确定的剧情或环境片节拍编译成可直接复制的A
 | 有可见人物、对白、关系或动作交互 | [人物戏写作](references/character-drama.md) |
 | 庇护所、空房间、治愈/环境片、物件小事件、无人旁白 | [环境片导演与实片反馈](references/environment-pilot-and-review.md) |
 | 有参考图/视频/音频，或出现空间串场、切镜跳变 | [参考与空间](references/spatial-and-reference.md) |
+| 只有静图、首尾帧或分镜板，要做图生视频、动态壁纸、Live Photo，或结果像幻灯片/跟着分镜板跑 | [静图转动态](references/still-to-motion.md) |
 | 新增会反复出现的角色、固定场景、车辆或关键物体 | [视觉资产锁定](references/asset-lock.md) |
 | 继续某个内容项目，或需要知道默认时长/字数/切点 | [项目偏好与项目文件](references/project-preferences.md) |
 | 交付前 | [自审清单](references/checklist.md) + `scripts/lint_prompt.py` |

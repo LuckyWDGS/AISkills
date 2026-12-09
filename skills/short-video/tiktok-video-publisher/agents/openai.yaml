@@ -1,0 +1,4 @@
+interface:
+  display_name: "TikTok 投稿助手"
+  short_description: "检查无水印成片，准备说明文字、封面、观看权限、商业披露与 AI 标签的发布包和填写清单，由用户在 TikTok Studio 上传并发布"
+  default_prompt: "使用 $tiktok-video-publisher 检查这条已确定的成片，准备 TikTok 发布包和逐项填写清单（说明文字与话题、封面、观看权限、评论/合拍/拼接、商业内容披露、AI 生成内容）；我自己上传和点发布，你根据我的截图核对。"

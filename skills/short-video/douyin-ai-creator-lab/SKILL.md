@@ -1,6 +1,6 @@
 ---
 name: douyin-ai-creator-lab
-description: Research Douyin and Bilibili AI-video works, authors' series, reference cases and tags; separate evidence from advertising; turn findings into original directions and pilot briefs; run authorized Muse generation, editing, voice-over repair and aspect-ratio adaptation; review real footage. Use for 抖音/B站AI方向、对标拆片、作者深挖、案例库、逐帧拆片、热点复核、低播放诊断、方向调整、庇护所/梦核/奇观动作/异境列车研究、选题与封面、Muse制作与剪辑、竖改横、验片复盘. Not for writing or repairing the video prompt text itself (use ai-video-prompt-director) or for publishing (douyin-ai-publisher / bilibili-video-publisher / youtube-video-publisher).
+description: Research Douyin and Bilibili AI-video works, authors' series, reference cases and tags; separate evidence from advertising; turn findings into original directions and pilot briefs; run authorized Muse generation, editing, voice-over repair and aspect-ratio adaptation; review real footage. Use for 抖音/B站AI方向、对标拆片、作者深挖、案例库、逐帧拆片、热点复核、低播放与账号限流排查、方向调整、庇护所/梦核/奇观动作/异境列车研究、选题与封面、Muse制作与剪辑、竖改横、验片复盘. Not for writing or repairing the video prompt text itself (use ai-video-prompt-director) or for storyboard boards and keyframes (short-video-storyboard) or publishing (douyin-ai-publisher / bilibili-video-publisher / youtube-video-publisher / tiktok-video-publisher).
 ---
 
 # 抖音与B站AI创作实验室
@@ -11,7 +11,9 @@ description: Research Douyin and Bilibili AI-video works, authors' series, refer
 
 - **本Skill管**：研究与证据、原创方向、`pilot_brief`、已授权的Muse生成与剪辑、配音返修、画幅适配、验片记录与复盘。
 - **ai-video-prompt-director管**：动作、空间、参考职责、声音归属、镜头衔接和复制提示词。本Skill把`pilot_brief`交给它，拿回`prompt_package`。
-- **发布Skill管**：已确定成片的上传与提交。
+- **short-video-storyboard管**：给人审的分镜板与干净首帧/尾帧画面；需要时在`pilot_brief`之后、提示词之前使用。
+- **发布Skill管**：已确定成片的上传与提交（抖音、B站、YouTube、TikTok各一个）。
+- **image-generation-director**只做静图与图文封面，抖音账号低流量诊断和AI视频方向已并入本Skill。
 - 交接格式与验收口径只有一处：[制作交接与验收状态](references/production-handoff.md)。
 
 ## 路由
@@ -27,16 +29,17 @@ description: Research Douyin and Bilibili AI-video works, authors' series, refer
 | 作品时长、镜头约数、每房节奏 | [时长与镜头核查](references/duration-and-shot-analysis.md) | 作者—作品—时长—镜数表＋对自己方案的影响 |
 | 每秒3–5帧、逐帧拆解、关键切点复核 | [密采样方法](references/duration-and-shot-analysis.md#每秒35帧的密采样)，默认4fps并逐页实看 | 产表与实看记录分别登记 |
 | 原作标签、标题机制、准备接发布 | [标签与发布交接](references/tags-and-release-handoff.md) | 实际标签 / 研究分类 / 建议标签 / 当天热点分列 |
-| 抖音低播放、创作当天热点复核、千条样本或方向调整 | [热点与作品表现复核](references/trend-and-performance-review.md) | 真实权限/口径、近期对照、可执行试验与转向判据 |
+| 抖音低播放、号是不是被限流/还能不能要、创作当天热点复核、千条样本或方向调整 | [热点与作品表现复核](references/trend-and-performance-review.md) | 真实权限/口径、近期对照、可执行试验与转向判据 |
 | 学习抖音官方课程、把经验转成创作检查 | [课程实读与迁移](references/official-course-learning.md) | 历史方法/近月市场、官方说明/讲师经验/迁移假设分开 |
 | 资料够不够、题材评分、封面比较 | [选题与封面评审](references/topic-selection-and-covers.md) | 公开权重的评分、实际生成并看过的封面 |
 | 不知方向、首片、小样包、实片复盘 | [小样与反馈](references/pilot-and-feedback.md) ＋ [制作交接](references/production-handoff.md) | `pilot_brief`；或review四栏与下一条只改什么 |
 | 实际生图 | 当前可用的图像Skill（已装image-generation-director/cm-imagegen时沿用用户路由偏好） | 真实图片；工具不可用时交制作简报并说明图未完成 |
+| 分镜板、首帧/尾帧画面 | short-video-storyboard | 人审分镜板与干净关键帧 |
 | 写视频提示词 | ai-video-prompt-director及当次平台适配器 | `prompt_package` |
 | 已授权用Muse生成、剪辑或修片 | [Muse制作与剪辑](references/muse-production-and-editing.md) | 真实媒体＋独立核验 |
 | 已有成片改画幅 | [尺寸与导出](references/muse-production-and-editing.md#尺寸与导出陷阱) | 按用户选定的保留画面、裁切或重做路线 |
 | 工具或媒体出现异常（抓帧、FFmpeg、TTS、上传） | [已知陷阱](references/known-pitfalls.md) | 症状 → 核查 → 处理 |
-| 发抖音 / B站 / YouTube | douyin-ai-publisher / bilibili-video-publisher / youtube-video-publisher；需横版先在本Skill适配并验片 | 交接给发布Skill |
+| 发抖音 / B站 / YouTube / TikTok | douyin-ai-publisher / bilibili-video-publisher / youtube-video-publisher / tiktok-video-publisher；需横版先在本Skill适配并验片 | 交接给发布Skill |
 
 平台：用户未明确且没有有效持续偏好时只问一次。已选Muse而底层模型未显示时，沿用平台无关中文导演稿并记模型unknown，不反复要求在H3/Seedance间二选一。
 

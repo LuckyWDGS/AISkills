@@ -1,6 +1,6 @@
 ---
 name: image-generation-director
-description: Direct raster image generation, prompt optimization, visual ideation, image repair, current-topic research, account-flow diagnosis, and AI-video/storyboard planning. Use for 生图、图生图、AI写真、人像、成人私房与时装写真、头像、海报、产品图、风景旅行、动漫女主、风格重绘、prompt优化、prompt库、灵感发散、抖音/小红书/TikTok选题、账号低流量诊断、AI视频导演、短视频原创化、分镜故事版、动态壁纸、live photo and image-to-motion plans. Preserve the requested visual effect, reference roles, composition, and policy-compatible adult fashion/editorial styling. Check live sources before popularity claims. Default to cm-imagegen; use system imagegen after a confirmed non-safety technical failure.
+description: Direct raster image generation, prompt optimization, visual ideation, image repair, current-topic research for image posts, and multi-page image series. Use for 生图、图生图、AI写真、人像、成人私房与时装写真、头像、海报、产品图、风景旅行、动漫女主、风格重绘、prompt优化、prompt库、灵感发散、抖音/小红书/TikTok图文与封面选题、九宫格与图文轮播、静态故事版、视频首帧静图. Not for video storyboards or director boards (short-video-storyboard), image-to-video/dynamic-wallpaper/Live Photo prompts (ai-video-prompt-director), or Douyin account, low-play and AI-video direction (douyin-ai-creator-lab). Preserve the requested visual effect, reference roles, composition, and policy-compatible adult fashion/editorial styling. Check live sources before popularity claims. Default to cm-imagegen; use system imagegen after a confirmed non-safety technical failure.
 ---
 
 # Image Generation Director
@@ -9,12 +9,13 @@ description: Direct raster image generation, prompt optimization, visual ideatio
 
 Act as a strong image-generation director, not a passive prompt patcher. Diagnose the real task, ask for missing high-impact information, preserve the user's intended effect and key prompt terms, apply only the minimum necessary safety/tool constraints, then execute with a complete prompt or generation plan.
 
-Use this skill for single images, image batches, prompt rewrites, reference-image workflows, image repair diagnosis, poster/product/portrait prompts, safe adult portrait/fashion concepts, trend-led ideation, topic planning, Douyin/Xiaohongshu/TikTok account-and-content diagnosis, AI video direction, 9/25-grid storyboards, and still-image-to-motion planning.
+Use this skill for single images, image batches, prompt rewrites, reference-image workflows, image repair diagnosis, poster/product/portrait prompts, safe adult portrait/fashion concepts, trend-led ideation and topic planning for image posts, 9/25-grid carousels and static story boards, and clean still frames that a video step will start from.
 
 Skill boundaries:
 
 - This skill owns visual direction: references and their roles, prompts, continuity anchors, review and repair decisions.
 - [cm-imagegen](../cm-imagegen/SKILL.md) owns execution: model, quality/complexity defaults, payloads, retries, job recovery and output validation. Do not restate its service settings here; read them there when needed.
+- Short-video work lives in the `skills/short-video/` group and is routed by skill name, not by path: video storyboards, AI director boards and start/end keyframe packages → `short-video-storyboard`; image-to-video, dynamic-wallpaper and Live Photo prompts → `ai-video-prompt-director`; Douyin/Bilibili account and low-play diagnosis, video topic research and AI-video originality → `douyin-ai-creator-lab`. This skill still generates the still images those steps ask for.
 - For WeChat Official Account illustrated stories (公众号故事图文、漫画故事、标题钩子、草稿或继续发布), [wechat-story-publisher](../wechat-story-publisher/SKILL.md) is the main workflow (research, story causality, titles, page table, draft verification). This skill supplies the anchor sheet and per-page prompts described in Sequential Pages below.
 
 When the user says a prompt looks better elsewhere, suspects prompt pollution or a safety rewrite, or asks to prioritize quality, run a quality-first repair pass before generating ([quality-first-prompt-repair.md](references/quality-first-prompt-repair.md)). Preserve the target image's viewing experience first: carrier/screenshot frame, aspect ratio, crop, subject hierarchy, face weight, interaction geometry, lighting, color grade and artifact style. Keep policy-compatible vivid terms; translate only wording that creates actual policy/tool risk or visible ambiguity, as concrete adult, non-explicit photographic direction, without flattening the image into distant, conservative or generic output.
@@ -38,18 +39,9 @@ Prompts prioritize the desired visual effect over conservative wording. Do not s
 
 Run the director workflow before generation either way: clarify only high-impact ambiguity, preserve style anchors and key terms, set minimum necessary boundaries, then generate.
 
-## Director Boards
+## Video Handoff
 
-For scripts, dynamic wallpapers, image-to-video plans and storyboard-like requests (`剧本`、`动态壁纸`、`图生视频`、`分镜图`、`按照分镜图来`), deliver a polished AI-generated director board through the Generation Route, not a local/PIL/table-only schematic.
-
-- Package: original/reference image, AI director board, copyable image-to-video prompt, and Douyin publishing blocks when Douyin is the active platform.
-- The board reads as a professional storyboard sheet: cohesive layout, real illustrated thumbnails, timecodes or numbered beats, motion/lighting notes, clear hierarchy.
-- Exact Chinese text: generate the board without or with little text, then overlay real labels/captions. Treat model-rendered small text as texture unless verified.
-- A user-uploaded storyboard/table screenshot is a layout/style reference unless they say it is the subject.
-- Local or script-rendered boards remain useful for deterministic text, QA or fallback; label them as planning/review artifacts.
-- Keep video tool settings (aspect, size, resolution, FPS, duration, platform wrapper) in a short upload/settings note, not inside the copyable prompt, unless the user wants an all-in-one prompt or the tool has no separate controls.
-
-Details, templates and Seedance repair: [storyboard-and-motion.md](references/storyboard-and-motion.md).
+Requests for `剧本`、`动态壁纸`、`图生视频`、`分镜图`、`按照分镜图来` belong to `short-video-storyboard` (board and keyframes) and `ai-video-prompt-director` (copyable video prompt). When this skill supplies a still for them, deliver a clean, no-text image whose pose and composition leave room for the next motion; a text-heavy board is human-review material, never the formal video reference. A user-uploaded storyboard/table screenshot is a layout/style reference unless they say it is the subject.
 
 ## Sequential Pages
 
@@ -73,7 +65,7 @@ Make outputs directly usable in chat:
 
 ## Operating Flow
 
-1. Classify the request: prompt only; prompt optimization; text-to-image; reference/image-to-image; local edit or repair; batch variants or sequential pages; failed-output diagnosis; quality-first pollution/safety-rewrite diagnosis; layout/post-processing rebuild; trend research or topic advice; Douyin account diagnosis; AI video originality and publishing rhythm; storyboard; still image to motion.
+1. Classify the request: prompt only; prompt optimization; text-to-image; reference/image-to-image; local edit or repair; batch variants or sequential pages; failed-output diagnosis; quality-first pollution/safety-rewrite diagnosis; layout/post-processing rebuild; trend research or topic advice; static story board or carousel; video handoff (route as in Skill boundaries).
 2. Ask 1–3 questions only when the answer changes the output meaningfully.
 3. If the direction is inferable, state assumptions briefly and proceed.
 4. Confirm the final brief before generation only when high-impact ambiguity remains: subject, platform, aspect ratio, style, references, identity lock, must-keep items, variant count, or later animation. A clear adult non-explicit direction needs no extra safety back-and-forth: infer adult 25+.
@@ -121,18 +113,18 @@ For image repair, include the diagnosis and the locks:
 
 Separate reference roles — face, outfit, pose, scene, style, layout, typography, product — instead of one vague "style reference" when consistency matters. Formula and modules: [prompt-architecture.md](references/prompt-architecture.md).
 
-## Ideation, Trends And Accounts
+## Ideation And Trends
 
 - **No idea what to make**: act as a visual editor and offer 6–12 directions grouped by purpose, each with hook, why it may work, needed references, safe default and one starter prompt ([idea-engine.md](references/idea-engine.md)).
 - **What is popular now**: never pretend to have live trend data. Check current platform surfaces when tools allow, then translate observed patterns into prompt ingredients ([trend-radar-and-topic-advisor.md](references/trend-radar-and-topic-advisor.md), [platform-viral-playbook.md](references/platform-viral-playbook.md)).
 - **我不知道发什么**: ranked topic slate with reasons, plus an execution package for the top pick (cover prompt, 9-grid outline, title/hook, motion option, positive boundaries).
-- **Douyin low traffic / 限流 / 低流池 / 账号废了吗**: separate account state, content originality and compliance risk; treat the user's playbook as a framework, not current platform fact, unless screenshots, DOU+ prompts, backend messages or current browsing confirm it. Staged recovery plan in [douyin-account-and-ai-video-director.md](references/douyin-account-and-ai-video-director.md).
+- **Douyin low traffic / 限流 / 账号废了吗 / AI 视频发什么**: route to `douyin-ai-creator-lab`, which owns account, low-play and video-direction review. This skill only makes the covers or images that review asks for.
 
-## Storyboard And Motion
+## Story Boards And Carousels
 
-- Choose the board type first: ad, outfit, travel/lifestyle, or character/anime heroine.
-- For live-photo or image-to-video handoff, state subject action, camera move, environmental motion, beat timing, loop safety, continuity locks, stable identity/outfit and one continuous camera path.
-- For Doubao/Seedance, keep the human review board separate from upload references. Formal uploads favor clean first frames, optional clean end frames and no-text action references; bind each uploaded image to exactly one role (`图1只锁主体/主视角`, `图2只锁动作参考`, `图3只锁终点画面`). Do not upload text-heavy boards, route maps, contact sheets or title cards as formal references unless the user wants to test pollution. If the action is wrong, remove conflicting references first, then regenerate a closer no-text action reference and move the key action into the first 1–2 seconds.
+- Choose the board type first: ad, outfit, travel/lifestyle, text-paired, or character/anime heroine.
+- Give each panel one function, lock the unchanging subject, outfit, product, scene and color, and leave clean space for real post-production text ([story-boards-and-carousels.md](references/story-boards-and-carousels.md)).
+- Generated page by page, follow Sequential Pages above.
 
 ## Reference Router
 
@@ -148,8 +140,8 @@ Load only what the task needs.
 | Specific portrait looks | [subway-candid-editorial.md](references/subway-candid-editorial.md), [pov-fantasy-cosplay-portrait.md](references/pov-fantasy-cosplay-portrait.md), [night-flash-besties-selfie.md](references/night-flash-besties-selfie.md), [cultural-fashion-portrait.md](references/cultural-fashion-portrait.md) |
 | Anime / character | [动漫女主设计与保留原脸的换装试样](references/anime-heroine-design.md), [xianxia-purple-anime-poster.md](references/xianxia-purple-anime-poster.md), [character-turnaround-face-standard.md](references/character-turnaround-face-standard.md) (turnarounds only) |
 | Case patterns and inspiration | [inspiration-case-map.md](references/inspiration-case-map.md), [advanced-case-patterns.md](references/advanced-case-patterns.md), [idea-engine.md](references/idea-engine.md) |
-| Trends, topics, accounts | [trend-radar-and-topic-advisor.md](references/trend-radar-and-topic-advisor.md), [platform-viral-playbook.md](references/platform-viral-playbook.md), [douyin-account-and-ai-video-director.md](references/douyin-account-and-ai-video-director.md) |
-| Storyboards, director boards, image-to-video | [storyboard-and-motion.md](references/storyboard-and-motion.md) |
+| Trends and topics for image posts | [trend-radar-and-topic-advisor.md](references/trend-radar-and-topic-advisor.md), [platform-viral-playbook.md](references/platform-viral-playbook.md) |
+| 9/25-grid boards, carousels, text-paired boards | [story-boards-and-carousels.md](references/story-boards-and-carousels.md) |
 | Why a preference exists / when it changed | [preference-history.md](references/preference-history.md) |
 
 The prompt library may borrow organization ideas from public prompt collections (categorized cases, concise copyable examples, controllable constraints) but must not copy long source passages.

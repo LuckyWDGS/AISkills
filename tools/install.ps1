@@ -41,11 +41,19 @@ function Get-SkillDirs {
         Sort-Object Name
 }
 
-# --- UE version groups: skills\ue<major.minor>\<skill>\SKILL.md ---
+# --- Groups under skills\ ---
+# ue<major.minor>\<skill>\SKILL.md : UE version groups, one version linked at a time.
+# <group>\<skill>\SKILL.md         : category groups (e.g. short-video), always linked.
+# A folder with its own SKILL.md is a skill, never a group.
 $ueGroups = @{}
-foreach ($dir in (Get-ChildItem -LiteralPath $skillsRoot -Directory)) {
+$categoryGroups = @()
+foreach ($dir in (Get-ChildItem -LiteralPath $skillsRoot -Directory | Sort-Object Name)) {
+    if (Test-Path -LiteralPath (Join-Path $dir.FullName 'SKILL.md')) { continue }
     if ($dir.Name -match '^ue(\d+\.\d+)$') {
         $ueGroups[$Matches[1]] = $dir.FullName
+    }
+    elseif (@(Get-SkillDirs -Parent $dir.FullName).Count -gt 0) {
+        $categoryGroups += $dir
     }
 }
 
@@ -68,6 +76,16 @@ foreach ($dir in (Get-SkillDirs -Parent $skillsRoot)) {
     $available[$dir.Name] = $dir.FullName
 }
 
+foreach ($group in $categoryGroups) {
+    foreach ($dir in (Get-SkillDirs -Parent $group.FullName)) {
+        if ($available.Contains($dir.Name)) {
+            throw "Skill name '$($dir.Name)' exists in more than one place (second: $($group.Name))"
+        }
+        $available[$dir.Name] = $dir.FullName
+    }
+    Write-Host "Group $($group.Name): $(@(Get-SkillDirs -Parent $group.FullName).Count) skills"
+}
+
 if ($ueGroups.Count -gt 0) {
     if (-not $ueGroups.ContainsKey($UEVersion)) {
         $known = ($ueGroups.Keys | Sort-Object) -join ', '
@@ -75,12 +93,15 @@ if ($ueGroups.Count -gt 0) {
     }
     foreach ($dir in (Get-SkillDirs -Parent $ueGroups[$UEVersion])) {
         if ($available.Contains($dir.Name)) {
-            throw "Skill name '$($dir.Name)' exists both at the top level and in ue$UEVersion"
+            throw "Skill name '$($dir.Name)' exists both outside and in ue$UEVersion"
         }
         $available[$dir.Name] = $dir.FullName
     }
     Write-Host "UE skills: version $UEVersion ($($ueGroups[$UEVersion]))"
 }
+
+# `-File` invocations pass "a,b,c" as one string; accept both forms.
+$Skills = @($Skills | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
 if ($Skills.Count -eq 0) {
     $Skills = @($available.Keys)

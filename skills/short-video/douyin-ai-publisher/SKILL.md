@@ -1,6 +1,6 @@
 ---
 name: douyin-ai-publisher
-description: Prepare and publish Douyin AI videos, image posts and AI voice presentations from the user's actual media — media QA, relevant current topics, titles, captions, covers, AI disclosures, one-time submission and result verification. Use for 抖音发布、根据视频配文案、关联热点话题、成片检查、无视频发AI图文 and account review. By default stops at the filled publish page for the user to review and submit; does not generate videos or grant recurring publication, paid promotion or outreach permission.
+description: Prepare and publish Douyin AI videos, image posts and AI voice presentations from the user's actual media — media QA, relevant current topics, titles, captions, covers, AI disclosures, one-time submission and result verification. Use for 抖音发布、根据视频配文案、关联热点话题、成片检查、无视频发AI图文 and per-release performance review. Account or low-play diagnosis, direction changes and topic research go to douyin-ai-creator-lab. By default stops at the filled publish page for the user to review and submit; does not generate videos or grant recurring publication, paid promotion or outreach permission.
 ---
 
 # 抖音 AI 发布助手
@@ -31,8 +31,9 @@ description: Prepare and publish Douyin AI videos, image posts and AI voice pres
 | 准备 / 配标题话题 / 写文案 | 第 1–7 步，本地发布包完成；不上传 |
 | 发到抖音 / 帮我发布 | 第 1–11 步；按提交分工停在发布页，或在本条授权下提交一次 |
 | 没视频，生成 AI 图片发图文 | 先用当前可用的图像 Skill/工具制作并逐张验图，再走同一流程 |
-| 不知道发什么 / 做选题计划 | 研究和计划；不发帖、不建定时任务 |
-| 复盘 / 分析账号 | 读取后台与公开数据，按[复盘](references/content-and-trends.md#复盘)口径输出 |
+| 不知道发什么 / 做选题计划 | 交 douyin-ai-creator-lab（视频方向）或 image-generation-director（图文与封面）；本 Skill 不发帖、不建定时任务 |
+| 复盘已发作品 | 读取后台与公开数据，按[复盘](references/content-and-trends.md#复盘)口径回填账本和实验表 |
+| 号是不是被限流 / 方向要不要换 | 交 douyin-ai-creator-lab 的热点与表现复核；本 Skill 只提供账本里的作品记录 |
 
 “一键”指一次明确指令走完整个流程，不代表永久发帖权限。
 

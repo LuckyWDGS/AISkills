@@ -1,17 +1,19 @@
 # short-video-storyboard
 
-`short-video-storyboard` 用来把剧本、文案或画面想法拆成短视频分镜、关键帧、图文镜头卡、首尾帧和国内模型安全提示词。
+[执行入口](../../skills/short-video/short-video-storyboard/SKILL.md) · [短视频技能总览](short-video-overview.md) · [技能目录](README.md)
+
+`short-video-storyboard` 把剧本、文案或画面想法拆成给人看的分镜板和给视频模型用的干净画面：AI 导演分镜板、图文镜头卡、100 秒分层故事版、首帧/尾帧和无字动作参考，并导出 `video-handoff.json`。可复制的视频提示词交 `ai-video-prompt-director` 编译。
 
 ## 什么时候用
 
 - 你要把脚本变成分镜或图文故事板
-- 你要做 9 格、25 格或更长的短视频镜头规划
-- 你要为首帧、尾帧、连续 5-10 秒视频准备 prompt
-- 你要处理国内视频模型的正向表达和敏感词替换
+- 你要做 9 格、25 格或更长的短视频镜头规划，或 100 秒分 10 集
+- 你要为图生视频准备干净的首帧、尾帧或动作参考
+- 你要导出国内视频模型的安全版提示词包，并用 `scan-domestic-safety` 扫描
 
 ## 重点
 
-- 分清连续镜头、跳切、首尾帧和宏观故事结构
-- 需要锁定角色风格时先接入角色设定
-- 制作或修订人物三视图时启用同图面部规范；多视角审查板与正式视频参考图分开。
-- 输出要能继续交给生图、视频或剪辑流程
+- 生图走 `cm-imagegen` 优先，确认非安全原因的技术失败后才用系统 `imagegen`（与 `image-generation-director` 一致）。
+- 分镜板只给人审节奏；正式上传用干净首帧、可选尾帧和无字动作参考。
+- 人物三视图交 `fantasy-character-design` 或 `image-generation-director`；本技能引用已锁定的干净全身图和面部裁图。
+- 结果跳切、像幻灯片或跟着分镜板跑时，交 `ai-video-prompt-director` 单层修订；分镜侧只负责删节拍、重做更干净的首帧。

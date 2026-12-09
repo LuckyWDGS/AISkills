@@ -8,8 +8,19 @@
   `skills/ue<major.minor>/<skill-name>/` (currently `ue5.8` and `ue5.9`). Each
   group holds all five as siblings with unchanged skill names; never import or
   link across groups. Change a version only inside its own group.
+- The seven short-video skills (Douyin/Bilibili research and production,
+  storyboard, video prompts, and the Douyin, Bilibili, YouTube and TikTok
+  publishers) are grouped under `skills/short-video/<skill-name>/` with
+  unchanged names. A category group is a folder under `skills/` without its own
+  `SKILL.md` and not named `ue<version>`; `tools/install.ps1` links every skill
+  in it. Skill names must stay unique across all groups.
+- Link sibling skills inside one group with `../<skill>/...`. Refer to a skill
+  in another group or at the top level by name only (for example
+  `cm-imagegen`): installed links are flat, so a cross-group relative path
+  does not resolve. Responsibilities and the shared rules for the short-video
+  chain are in `docs/zh/short-video-overview.md`.
 - Each skill intended for Codex discovery must contain `SKILL.md`.
-- Local Codex installs should expose skills by junction/symlink from `$CODEX_HOME/skills/<skill-name>` to this repo's `skills/<skill-name>` (UE skills: `skills/ue<version>/<skill-name>`,
+- Local Codex installs should expose skills by junction/symlink from `$CODEX_HOME/skills/<skill-name>` to this repo's `skills/<skill-name>` (grouped skills: `skills/<group>/<skill-name>`; UE skills: `skills/ue<version>/<skill-name>`,
   one version at a time via `tools/install.ps1 -UEVersion`).
 - Do not commit local runtime outputs, caches, API keys, or generated experiments unless they are intentionally promoted to durable assets/references.
 

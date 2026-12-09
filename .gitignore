@@ -1,6 +1,7 @@
 # Local Codex session continuity memory
 .codex/session/
 skills/*/.codex/session/
+skills/*/*/.codex/session/
 
 # Local generated/cached files
 **/__pycache__/
@@ -12,8 +13,11 @@ Thumbs.db
 .DS_Store
 
 # Skill runtime outputs; keep durable references/assets inside the skill instead.
+# Grouped skills (skills/<group>/<skill>/) follow the same rule.
 skills/*/outputs/
 skills/*/generated-images/
+skills/*/*/outputs/
+skills/*/*/generated-images/
 
 # Legacy local path kept only if a running Codex process is holding it open.
 /niagara-vfx-artist/

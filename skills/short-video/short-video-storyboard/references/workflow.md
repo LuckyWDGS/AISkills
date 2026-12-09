@@ -512,7 +512,7 @@ Use the bundled heuristic lexicon at `assets/domestic-video-safe-lexicon.json` f
 Run the scanner before handoff:
 
 ```powershell
-python skills/short-video-storyboard/scripts/storyboard_cli.py scan-domestic-safety --path D:\path\to\domestic-safe
+python skills/short-video/short-video-storyboard/scripts/storyboard_cli.py scan-domestic-safety --path D:\path\to\domestic-safe
 ```
 
 ## 9C. Prompt-Pack Export

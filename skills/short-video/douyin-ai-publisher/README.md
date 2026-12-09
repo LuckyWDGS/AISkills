@@ -27,7 +27,7 @@
 git clone https://github.com/LuckyWDGS/AISkills.git
 ```
 
-把整个 `skills/douyin-ai-publisher` 文件夹放到所用 Agent 的 Skill 目录：
+把整个 `skills/short-video/douyin-ai-publisher` 文件夹放到所用 Agent 的 Skill 目录：
 
 | Agent | 个人目录 | 项目内目录 |
 | --- | --- | --- |
@@ -60,8 +60,8 @@ git clone https://github.com/LuckyWDGS/AISkills.git
 ```
 
 ```powershell
-python -B -X utf8 ./skills/douyin-ai-publisher/scripts/init_workspace.py --account <账号ID>
-python -B -X utf8 ./skills/douyin-ai-publisher/scripts/release_ledger.py where --account <账号ID>
+python -B -X utf8 ./skills/short-video/douyin-ai-publisher/scripts/init_workspace.py --account <账号ID>
+python -B -X utf8 ./skills/short-video/douyin-ai-publisher/scripts/release_ledger.py where --account <账号ID>
 ```
 
 旧版数据在 `<项目>/.codex/session/douyin-publisher/`，迁移方法见[发布执行 › 旧版项目内数据](references/publishing.md#旧版项目内数据)。迁移前仍可用 `--ledger <旧账本绝对路径>` 继续使用旧账本；`init_workspace.py --root <项目>` 保留为旧版用法。
@@ -69,7 +69,7 @@ python -B -X utf8 ./skills/douyin-ai-publisher/scripts/release_ledger.py where -
 ### 一条视频的典型命令
 
 ```powershell
-$S = "./skills/douyin-ai-publisher/scripts"
+$S = "./skills/short-video/douyin-ai-publisher/scripts"
 $R = "$HOME/.douyin-publisher/<账号ID>/releases/20261108-示例"
 python -B -X utf8 $S/inspect_media.py --out-dir $R/qa <成片.mp4>
 python -B -X utf8 $S/prefill_release.py draft --report $R/qa/media_report.json --account <账号ID> --out $R/release.json

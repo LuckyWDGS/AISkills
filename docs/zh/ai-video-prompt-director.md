@@ -1,8 +1,8 @@
 # 视频提示词导演
 
-[执行入口](../../skills/ai-video-prompt-director/SKILL.md) · [技能目录](README.md)
+[执行入口](../../skills/short-video/ai-video-prompt-director/SKILL.md) · [短视频技能总览](short-video-overview.md) · [技能目录](README.md)
 
-将已确定的剧本节拍、环境片节拍或 `douyin-ai-creator-lab` 交来的 `pilot_brief` 编译成可复制的视频提示词，核对角色、空间、连续动作、对白/旁白归属、参考职责、切点和稳定尾帧。按明确选择读取 H3 或 Seedance 适配；已选 Muse 而底层模型未知时写平台无关中文稿。
+将已确定的剧本节拍、环境片节拍或 `douyin-ai-creator-lab` 交来的 `pilot_brief` 编译成可复制的视频提示词，核对角色、空间、连续动作、对白/旁白归属、参考职责、切点和稳定尾帧。按明确选择读取 H3 或 Seedance 适配；已选 Muse 而底层模型未知时写平台无关中文稿。它是短视频链路里唯一负责视频提示词的技能：`short-video-storyboard` 交来的分镜节拍与干净首尾帧、单张静图转动态、动态壁纸和 Live Photo 也在这里编译（见 `references/still-to-motion.md`）。
 
 - 输出分快速 / 标准 / 生产三档，按请求自动选择。
 - `scripts/lint_prompt.py` 自动检查复制区污染、平台语法混用、时间码覆盖、尾帧、角色开头和 H3 对白格式；`examples/` 有人物戏、环境片、H3 原生稿和单层修订的金标与反例。
