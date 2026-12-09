@@ -1,4 +1,0 @@
-interface:
-  display_name: "抖音与B站AI创作实验室"
-  short_description: "深挖作者系列、案例和标签，区分证据与商业内容，转为原创小样简报、Muse制作与实片验收"
-  default_prompt: "使用 $douyin-ai-creator-lab 从这些作品深挖作者其他系列、普通对照和相邻方向，检索并补充有出处的案例与标签，形成原创方向和pilot_brief。"

@@ -4,9 +4,10 @@ Personal Codex skills managed as a single repository.
 
 ## Quick skill picker
 
-This repository contains 23 Codex skill packages; the five Unreal Engine skills
-exist in a UE 5.8 and a UE 5.9 version, and the seven short-video skills are
-grouped under `skills/short-video/`. You can simply describe the
+This repository contains 16 Codex skill packages; the five Unreal Engine skills
+exist in a UE 5.8 and a UE 5.9 version. The short-video skills (Douyin, Bilibili,
+YouTube and TikTok research, storyboards, video prompts and publishers) moved to
+the ClaudeMovie project on 2026-12-08. You can simply describe the
 task in natural language; Codex selects a matching skill when available. For
 an explicit request, write `$<skill-name>` in the prompt, for example
 `$unreal-engine-mcp inspect the open UE 5.8 editor and report PIE state`.
@@ -19,28 +20,14 @@ Choose by intent:
   prompt direction, image-post trends and topics, carousels and static story boards.
 - Use [portrait-recipe-studio](skills/portrait-recipe-studio/SKILL.md) when explicitly
   requesting its portrait and clothing prompt recipes.
-- Short video for Douyin, Bilibili, YouTube and TikTok lives in
-  `skills/short-video/`, one skill per step of the chain:
-  [douyin-ai-creator-lab](skills/short-video/douyin-ai-creator-lab/SKILL.md) for
-  research, original direction, `pilot_brief`, low-play and account review, Muse
-  production and vertical-to-landscape adaptation;
-  [short-video-storyboard](skills/short-video/short-video-storyboard/SKILL.md) for
-  human-review boards and clean start/end keyframes;
-  [ai-video-prompt-director](skills/short-video/ai-video-prompt-director/SKILL.md)
-  as the only video-prompt compiler (including still-to-motion and Live Photo);
-  and one publisher per platform —
-  [douyin-ai-publisher](skills/short-video/douyin-ai-publisher/README.md),
-  [bilibili-video-publisher](skills/short-video/bilibili-video-publisher/SKILL.md),
-  [youtube-video-publisher](skills/short-video/youtube-video-publisher/SKILL.md) and
-  [tiktok-video-publisher](skills/short-video/tiktok-video-publisher/SKILL.md).
-  Publishers stop before the final publish click unless the user authorizes that
-  specific video; because TikTok's terms restrict automated scripts, the TikTok
-  publisher prepares the package and checklist and the user uploads by default.
-  See the [短视频技能总览](docs/zh/short-video-overview.md).
+- Short video for Douyin, Bilibili, YouTube and TikTok (`douyin-ai-creator-lab`,
+  `short-video-storyboard`, `ai-video-prompt-director` and the four platform
+  publishers) is maintained in the ClaudeMovie project under `.claude/skills/`,
+  together with the editing code. Refer to those skills by name from here.
 - Create WeChat illustrated stories with [wechat-story-publisher](skills/wechat-story-publisher/SKILL.md): recent research, complete stories, compelling titles, coherent images and reload-verified drafts; publish when the current request authorizes it.
 - Build characters or VFX assets: combine `fantasy-character-design`,
   `niagara-vfx-artist`, and `vfx-flipbook-generator` as appropriate; hand a
-  locked character to `short-video-storyboard` for video boards.
+  locked character to `short-video-storyboard` (ClaudeMovie) for video boards.
 - Work in Unreal Engine: start with `unreal-engine-mcp`; use
   `unreal-material-artist` for materials/shaders, `niagara-vfx-artist` for
   Niagara systems, and `unreal-sequencer` for Level Sequences, cameras and
@@ -69,14 +56,6 @@ skills/
     agents/
     references/
     scripts/
-  short-video/            # category group: short-video research, boards, prompts, publishers
-    douyin-ai-creator-lab/
-    short-video-storyboard/
-    ai-video-prompt-director/
-    douyin-ai-publisher/
-    bilibili-video-publisher/
-    youtube-video-publisher/
-    tiktok-video-publisher/
   ue5.8/                  # UE 5.8 bundle: the five UE skills as siblings
     unreal-engine-mcp/
     unreal-material-artist/
@@ -101,7 +80,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\install.ps1
 ```
 
 By default this links every `skills/<name>/SKILL.md` package, every skill in a
-category group such as `skills/short-video/<name>/`, plus the five UE skills
+category group (`skills/<group>/<name>/`, none at present), plus the five UE skills
 from one `skills/ue<version>/` bundle, into:
 
 ```text

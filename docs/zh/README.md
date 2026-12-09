@@ -1,13 +1,13 @@
 # Skills 中文说明与快速选择
 
-这里是仓库内 23 个 Skill 包的用户入口。每个 Skill 都说明三件事：它解决
+这里是仓库内 16 个 Skill 包的用户入口。每个 Skill 都说明三件事：它解决
 什么问题、什么时候值得用、以及可以直接复制的开始方式。文档只做解释，
 真正的触发规则和安全边界仍以对应 `skills/<name>/SKILL.md` 为准。
 
 UE 开发的五个技能另有 [统一总览与安装说明](ue-skills-overview.md)，包含
 蓝图、PCG、材质、Niagara、Sequencer 和 Flipbook 的分工、依赖与共享规则。
-抖音、B站、YouTube、TikTok 相关的七个技能放在 `skills/short-video/`，另有
-[短视频技能总览](short-video-overview.md)，说明从研究、分镜、提示词到发布的链路。
+抖音、B站、YouTube、TikTok 相关的七个短视频技能已于 2026-12-08 迁到 ClaudeMovie 项目的
+`.claude/skills/`，和视频剪辑放在一起维护，这里不再收录。
 
 ## 怎么让 Codex 使用 Skill
 
@@ -34,10 +34,8 @@ $feature-experience 规划一个带加载、空态和错误态的搜索功能；
 - UE 编辑器、关卡、蓝图、资产自动化：`unreal-engine-mcp`；材质/Shader：
   `unreal-material-artist`；Niagara：`niagara-vfx-artist`；关卡序列、镜头与过场：
   `unreal-sequencer`。
-- 短视频（抖音/B站/YouTube/TikTok）：研究方向、低播放与限流排查、Muse 制作和竖改横用
-  `douyin-ai-creator-lab`；分镜板与首尾帧用 `short-video-storyboard`；可复制视频提示词、静图转动态用
-  `ai-video-prompt-director`；成片发布用 `douyin-ai-publisher`、`bilibili-video-publisher`、
-  `youtube-video-publisher` 或 `tiktok-video-publisher`。分工见[短视频技能总览](short-video-overview.md)。
+- 短视频（抖音/B站/YouTube/TikTok）的研究、分镜、视频提示词和发布：在 ClaudeMovie 项目里，按技能名调用
+  （`douyin-ai-creator-lab`、`short-video-storyboard`、`ai-video-prompt-director` 和四个平台的发布技能）。
 - 人像服装配方库需点名 `portrait-recipe-studio`。
 - 公众号故事图文、标题钩子、连贯配图与草稿验证：`wechat-story-publisher`。
 - 小红书图文/视频笔记发布与只读复盘：`xiaohongshu-content-publisher`；今日头条图文文章（正文插图、三图封面）发布与只读复盘：`toutiao-content-publisher`。两者各自查重与授权，不互借原创、封面或活动规则。
@@ -61,20 +59,6 @@ $feature-experience 规划一个带加载、空态和错误态的搜索功能；
 | [image-generation-director](./image-generation-director.md) | 做创意方向、Prompt 修复、风格锁定、图文/封面选题、九宫格与静态故事版 | 画面方向不稳定，或要做图文轮播、封面和首帧静图 | `$image-generation-director 保留这张图的服装和构图，重写成可用 prompt` |
 | [portrait-recipe-studio](./portrait-recipe-studio.md) | 人像与服装配方、参考审查和面容设计 | 明确需要使用这套提示词库；仅点名调用 | `$portrait-recipe-studio 根据参考选择合适的人像服装配方，先整理提示词` |
 | [fantasy-character-design](./fantasy-character-design.md) | 生成角色设定板、三视图、服装/法器细节和参考权重包 | 需要先锁定玄幻、仙侠、神女、女帝或其他主角形象 | `$fantasy-character-design 做一张仙侠女帝角色设定板和三视图` |
-
-### 短视频（`skills/short-video/`）
-
-按链路排列：研究 → 分镜 → 提示词 → 发布。分工与共用规则见[短视频技能总览](short-video-overview.md)。
-
-| Skill | 它是干什么的 | 什么时候用 | 开始示例 |
-|---|---|---|---|
-| [douyin-ai-creator-lab](./douyin-ai-creator-lab.md) | 深挖作者系列、案例与标签，区分广告和实看证据，形成原创方向与 pilot_brief，负责 Muse 制作、配音返修和实片验收 | 喜欢一组 AI 视频，想扩作者其他作品、检索案例并准备自己的方向 | `$douyin-ai-creator-lab 深挖这些作者其他系列与普通作品，补充案例库和实际标签，给我原创试验建议` |
-| [short-video-storyboard](./short-video-storyboard.md) | 把剧本拆成人审分镜板、图文镜头卡、100 秒分层故事版和干净首尾帧，导出交接文件 | 需要 9 格/25 格分镜、首帧图或国内模型安全版导出包 | `$short-video-storyboard 把这段文案拆成 10 个连续镜头，生成分镜板和首尾帧` |
-| [ai-video-prompt-director](./ai-video-prompt-director.md) | 唯一的视频提示词编译：导演包、pilot_brief、分镜节拍或静图转成可复制提示词，按需适配 H3/Seedance，附 lint 检查 | 要可复制的视频提示词、静图转动态/动态壁纸/Live Photo，或按实片偏差修提示词 | `$ai-video-prompt-director 按已确定的导演包整理 Seedance 提示词` |
-| [douyin-ai-publisher](./douyin-ai-publisher.md) | 分析素材、准备文案/封面/话题、执行授权发布并复盘 | 要发布或准备抖音 AI 视频、图文和口播内容 | `$douyin-ai-publisher 分析这个视频并准备标题、封面和相关话题，暂不发布` |
-| [bilibili-video-publisher](./bilibili-video-publisher.md) | 核账号与查重、上传、填写标题简介分区标签、检查 4:3/16:9 双比例封面和 AI 声明，核验 BV 号 | 已有确定成片要投稿到B站；竖片需先用 creator-lab 改横版 | `$bilibili-video-publisher 把这条横版成片准备为B站投稿，填好后停下由我发布` |
-| [youtube-video-publisher](./youtube-video-publisher.md) | 在 YouTube Studio 上传成片，判断 Shorts/长视频，填写标题说明标签、受众与合成内容声明，完成检查与可见性 | 已有确定成片要发 YouTube，最后一步由自己确认 | `$youtube-video-publisher 把这条成片上传到 YouTube，填好后停在发布前由我处理` |
-| [tiktok-video-publisher](./tiktok-video-publisher.md) | 检查无水印成片，准备说明文字、封面、观看权限、商业披露与 AI 生成内容的发布包和 Studio 填写清单；因条款限制自动化，默认由你上传 | 已有确定成片要发 TikTok（需无抖音水印的母版） | `$tiktok-video-publisher 准备这条成片的 TikTok 发布包和填写清单，我自己上传` |
 
 ### 图文平台发布
 
@@ -104,7 +88,7 @@ $feature-experience 规划一个带加载、空态和错误态的搜索功能；
 
 - 上表中的链接对应各 Skill 的中文说明或技能入口，适合先看用途和边界。
 - 真正执行时优先阅读 `skills/<skill-name>/SKILL.md`（分组内为
-  `skills/short-video/<skill-name>/`、`skills/ue5.8/<skill-name>/` 等）；它包含工具、验证、
+  `skills/ue5.8/<skill-name>/` 等）；它包含工具、验证、
   安全和回退规则。
 - 如果一个请求跨多个领域，先选主技能，再用一句话说明辅助目标，不要同时
   强行调用所有技能。

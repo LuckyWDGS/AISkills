@@ -16,7 +16,7 @@
 - 图生视频、动态壁纸、Live Photo 提示词：`ai-video-prompt-director`
 - 抖音账号低流量诊断、限流排查、AI 视频方向：`douyin-ai-creator-lab`
 
-完整链路见[短视频技能总览](short-video-overview.md)。
+这三个技能在 ClaudeMovie 项目里维护，按名字调用。
 
 ## 重点
 

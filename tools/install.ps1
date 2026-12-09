@@ -43,7 +43,7 @@ function Get-SkillDirs {
 
 # --- Groups under skills\ ---
 # ue<major.minor>\<skill>\SKILL.md : UE version groups, one version linked at a time.
-# <group>\<skill>\SKILL.md         : category groups (e.g. short-video), always linked.
+# <group>\<skill>\SKILL.md         : category groups, always linked.
 # A folder with its own SKILL.md is a skill, never a group.
 $ueGroups = @{}
 $categoryGroups = @()
