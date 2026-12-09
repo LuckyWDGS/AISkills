@@ -29,6 +29,16 @@
 | 客户端 | 原客户端刷新/选择后的核心状态和请求结果 | 另开的测试核心成功 |
 | TUN | 无显式 HTTP 代理的请求及路由/出口证据 | 经客户端 HTTP 端口请求成功 |
 
+## IP、DNS 与 WebRTC 必须分层验收
+
+新 VPS 或线路变更涉及国外服务时，至少保存三层结果和测试时间：
+
+- **出口 IP。** 使用显式代理请求和实际客户端请求分别查询国内、国外受控目标，记录代理组、节点、源接口和返回地址。网页显示海外 IP 只能证明该网页请求的路径。
+- **DNS。** 对 Claude 主机和普通国外主机分别记录 A/AAAA 结果、实际 resolver、DoH/DoT URL、bootstrap/节点解析链和 `nameserver-policy` 命中。查询得到 fake IP、安装了 DNS 服务或看到一个上游地址都不能代替真实链路证据。
+- **WebRTC。** 在实际使用的 Chrome/Edge 或移动浏览器中分别使用 STUN 域名和数字 IP，记录 ICE 收集状态、候选类型、相关地址和实际出口。变更浏览器策略或 UDP 规则后，用网页语音或视频会议完成一次有界回归，记录可用性变化。
+
+混合分流保留明确授权的国内 DIRECT，并对名单外普通 HTTPS、Claude 域名、DNS 和 WebRTC 分开验证。WebRTC 通过不代表关闭 VPN/TUN 后仍有保护，代理出口通过也不代表 DNS 或 UDP 没有旁路。需要严格 Claude 保护时，按[流量防泄漏](traffic-privacy.md)检查固定线路、域名覆盖、故障拒绝和手动关闭 VPN/TUN 后的独立防护。
+
 默认用 10 次小请求查间歇失败，报告成功次数/总次数和响应码。测试 URL 使用当时可用的 generate_204 类地址；核实当前客户端真正使用的测速 URL，HTTP 与 HTTPS 都可能不同。10/10 是一次有限样本，不是长期稳定性保证。
 
 多协议按[逐条与组合矩阵](multi-protocol.md)验证，不能只测当前主用。DNS/UDP、带宽、长连接、实际应用和主机 fail-closed 各自有验收范围。最终订阅又有变更时，解析后深比较节点、组、DNS、rules、TUN 等字段，重测受影响层；不把手工候选成功作为未核验发布文件的替代。
@@ -76,6 +86,35 @@ DNS 需要检查真实使用的 resolver；若应经 VPS 私有 DNS，可短时�
 用户要求 IP/AI 服务可用性检查时，再做范围对应的测试。第三方分数、机房分类、首页 HTTP 200、未登录 API 401、Cloudflare challenge，分别代表不同事实；不能据此承诺账号可用、不会风控、住宅 IP 或“绝对纯净”。混合旧 TUN 与显式 HTTP 代理时出现不同 WebRTC IP，应先确定路径，不能直接认定新 VPS 泄漏。不要为了消除检测指纹去改造风控规避方案。
 
 检查混合国内直连与国外代理时，使用[流量防泄漏](traffic-privacy.md)区分网页来源、进程、DNS 和 UDP；需要断网或故障注入时使用[故障测试](failure-testing.md)。WebRTC 候选为空不证明 API 被禁用或永久无泄漏，已有报告的“全 UDP 阻断”也不能代替用户后来启用 WebRTC 后的最终配置验证。本机连接失败另读[回环排障](loopback.md)，不因系统代理存在就归因于它。
+
+## 代理来源审计
+
+部署和线路更新前后，检查系统代理、环境变量、启动文件、包管理器、Git、Claude settings 和应用专用变量。输出结果前隐藏 API Key、订阅 URL、密码、token、Cookie 和精确私有地址。Linux/macOS 可按现场使用：
+
+发现旧代理值后先判断配置来源、当前进程是否仍在使用、是否属于过期代理或仍需保留的入口，再逐项记录和处理；不要依据一条命令的输出批量删除所有代理配置。
+
+```bash
+# 系统代理
+scutil --proxy 2>/dev/null | grep -E "HTTPEnable|HTTPSEnable|SOCKSEnable" || true
+
+# 当前 shell 与启动文件
+env | grep -iE 'proxy|anthropic|claude' || true
+grep -iE 'proxy|anthropic|claude' ~/.zshrc ~/.bashrc ~/.profile ~/.zshenv 2>/dev/null || true
+
+# npm / yarn / pnpm 与 Git
+npm config get proxy
+npm config get https-proxy
+grep -iE 'proxy' ~/.npmrc 2>/dev/null || true
+git config --global --get http.proxy
+git config --global --get https.proxy
+
+# Claude Code 设置和 Homebrew
+grep -iE 'proxy|base_url|anthropic_' ~/.claude/settings.json 2>/dev/null || true
+env | grep -iE 'anthropic|claude' || true
+brew config 2>/dev/null | grep -i proxy || true
+```
+
+Windows 的对应只读检查使用 `Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'`、`Get-ChildItem Env:`、用户/系统 `Path` 中的启动脚本、`npm config get proxy`、`npm config get https-proxy`、`git config --global --get http.proxy`、`git config --global --get https.proxy`、`$env:USERPROFILE\.claude\settings.json` 和 `Get-ChildItem Env: | Where-Object Name -match '^(ANTHROPIC|CLAUDE|.*PROXY)'`。实际应用可能使用独立的配置目录，按进程和版本继续盘点。
 
 账号主页/评论的 IP 属地不是实时出口检测。先明确是当前电脑浏览器还是另一设备 App，核实对应请求在实际核心中的路径和受控出口；有延迟、历史记录或平台分类的可能时标为待证实，不把其中一个解释当成已查明原因。
 

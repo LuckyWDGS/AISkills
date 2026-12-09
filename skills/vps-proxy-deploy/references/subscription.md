@@ -13,6 +13,17 @@
 
 区分“通用节点列表”和“包含组、DNS、路由的完整 Mihomo 配置”。其他设备拿到节点不等于自动取得完整分流；即使导入完整配置，也不会安装 Windows 防火墙、浏览器策略、CLI 设置或维护任务。设备专属接口、路径和控制端口留在本机获准的覆写中。服务端发布与本机导入分层验收，后者按[本机检查与授权](local-review-and-approval.md)执行。
 
+## 规则更新与定制覆写
+
+规则列表、地理数据和订阅元数据按客户端支持的机制继续更新。更新前在受限目录备份原始订阅、合并配置、脚本覆写、代理组选择、DNS 和哈希；更新后用 YAML 解析器和深比较确认预期字段变化，并重新核对：
+
+- Claude 固定代理组只保留已验证线路和手动选择，`claude.ai`、`api.anthropic.com`、`anthropic.com`、`claude.com`、`claudeusercontent.com` 及实际观察到的 Claude 主机仍命中该组。
+- Claude 组没有 `DIRECT`、自动 fallback 或其他产品共用的自动换节点成员，节点失败时连接拒绝而非回退直连。
+- DNS 的 nameserver、nameserver-policy、DoH/DoT 出口和 bootstrap 仍符合验收结果，WebRTC/UDP 保护规则仍在正确顺序。
+- 明确授权的国内 DIRECT 仍保留，且位置在 Claude 保护规则之后；普通名单外流量继续命中默认代理。
+
+若更新器会覆盖自定义配置，把定制规则放到持久的订阅覆写、模板或合并钩子中，记录更新前后差异并重复一次离线模拟刷新。不要为了保留 Claude 固定线路而关闭所有规则更新，也不要只修改生成的运行 YAML。
+
 ## 流量与月重置
 
 `Subscription-Userinfo` 常用形式：

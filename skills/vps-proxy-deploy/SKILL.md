@@ -1,6 +1,6 @@
 ---
 name: vps-proxy-deploy
-description: "搭建、维护和排查用户自有 VPS 代理及 Clash Verge/Mihomo 订阅，包括跨网可达性、REALITY/XHTTP 等传输选型、HTTPS 订阅、BBR、DNS、国内服务白名单分流、WebRTC/CLI 出口保护、代理故障拒绝直连和本机回环排障。用于自用节点部署、订阅修复、分流和防泄漏验证。仅解释检测时保持只读；不用于代理购买推荐或网站风控规避。"
+description: "搭建、维护和排查用户自有 VPS 代理及 Clash Verge/Mihomo 订阅，包括协议版本与 BBR 核验、REALITY 启停、跨网可达性、REALITY/XHTTP 传输选型、HTTPS 订阅、DNS、国内服务白名单分流、Claude 固定线路与故障拒绝直连、WebRTC/CLI 出口保护、代理故障拒绝直连和本机回环排障。适用于测路线、测线路、检查我的 IP、查出口是否家宽或查询欺诈分，按需核对实际路径、运营商、多库信誉和浏览器的 DNS、WebRTC 与时区。检测按只读方式执行，不用于代理购买推荐或网站风控规避。"
 ---
 
 # VPS 自用节点搭建与排障
@@ -27,13 +27,15 @@ description: "搭建、维护和排查用户自有 VPS 代理及 Clash Verge/Mih
 
 | 当前工作 | 读取内容 |
 | --- | --- |
+| 测路线、评估直连和中转、查当前出口或指定 IP 的质量、住宅属性与信誉 | [线路实测与出口 IP 交叉核验](references/route-and-ip-quality.md) · [可执行查询脚本](scripts/audit_exit_ip.py) |
 | 新建、修改服务端、REALITY 握手失败 | [服务端部署](references/deployment.md) |
+| 最后检查协议是否最新、BBR 是否生效、REALITY 是否已关闭、各本地入口是否走预期出口 | [协议、BBR 与订阅终验](references/protocol-verification.md) |
 | 同出口 HY2/AnyTLS/REALITY、fallback、频繁切协议和长连接 | [多协议与切换](references/multi-protocol.md) |
 | 为长时间运行的 CLI 选择主用、把排序同步到另一台 VPS、检查防火墙修改后的网速 | [协议优先级与实测速率](references/protocol-priority.md) |
 | HTTPS 订阅、节点名、流量、月重置、证书 | [订阅与维护](references/subscription.md) |
 | 测速失败、能导入却断网、Clash Verge、DNS 检测 | [验证与排障](references/validation.md) |
 | 怀疑大陆方向封锁、跨运营商对照、最新传输方案与抗干扰能力 | [网络过滤与传输选型](references/filtering-and-transports.md) |
-| Net.Coffee、ping0、环境评分、“全绿”与真实泄漏证据 | [检测站与评分边界](references/detection-sites.md) |
+| 检查我的 IP、代理/VPN 信誉、浏览器 DNS、WebRTC 或时区 | [自检选站与结果汇总](references/detection-sites.md) · [多库核验与 CleanIP](references/route-and-ip-quality.md) |
 | 有 DNS 错误日志、AdGuard 上游异常、先修 DNS 再对比 BBR | [DNS 故障与局部修复](references/dns-repair.md) |
 | 开启/关闭 BBR、比较国内延迟与速率、YABS | [BBR 与性能对比](references/performance.md) |
 | 指定软件、局域网/NAS、国内服务直连、持久分流 | [客户端分流](references/routing.md) |
@@ -56,6 +58,18 @@ description: "搭建、维护和排查用户自有 VPS 代理及 Clash Verge/Mih
 6. **不为检测分数改配置。** `resolver_count=0` 只是测试未观察到解析器；fake-ip 是受支持的 DNS 模式。网络正常时，不能仅因“DNS 黑洞/致命”标签就禁用 TUN、更换 DNS 或承诺能避开平台识别。
 7. **一次只验证一个改动。** 有 DNS 证据时先修对应上游；仍失败再按授权比较 BBR 或其他变量。吞吐、网页成功率和时延分别报告；一次通过或小样本差异都不能证明长期修复或唯一根因。
 8. **保护出口并保留本机通信。** TUN、进程 PROXY、浏览器策略和防火墙是不同层；节点不支持 UDP 时也要验证拒绝直连。本机回环绕过与端口可达分别检查，不能把 WSA 10013 或规则名称直接当成 UE 故障根因。
+9. **本机地区与出口保护检查项。** 用户要求避免国外 AI 或国外 HTTP/HTTPS 从中国物理出口直连时，检查 Windows 定位总开关、Chrome/Edge 定位例外、WinINET 与 WinHTTP、系统网卡 DNS、代理客户端 DNS 监听、并行代理客户端、物理接口 IPv6、系统语言和时区。用户明确批准后，先备份持久来源，再将 ChatGPT/Codex、Claude 桌面端及 Claude Code（若存在）、Cursor、Gemini、Copilot、Chrome 和 Edge 的实际可执行路径纳入程序级出站阻断，覆盖 TCP 80/443 与 UDP 443，保留到 `127.0.0.1:7890` 等回环代理的连接。把 WinHTTP 用户和机器作用域设置为同一个代理与严格的本地/私有网段绕过列表，检查 `PerUserProxySettings` 是否造成作用域差异。不要把 FlClashCore 纳入阻断，也不要以全程序阻断替代逐程序规则。未启动 Claude 时只检查其安装路径和规则覆盖，不打开、登录或请求 Claude。
+
+## VPS 部署的强制保护门槛
+
+下列项目属于新 VPS、正式订阅或代理线路变更的完成条件。用户未使用 Claude 时，也要记录该项为“未适用”，不能把未检查写成通过。
+
+1. **Claude 固定线路与故障拒绝直连。** 盘点 `claude.ai`、`api.anthropic.com`、`anthropic.com`、`claude.com`、`claudeusercontent.com` 及实际连接日志发现的其他 Claude 主机。为这些域名和 Claude Code 实际进程建立独立代理组，组内使用一条已验证线路和手动选择，组内不得出现 `DIRECT`、自动 fallback、负载均衡或其他产品共用的自动换节点成员。规则放在国内 DIRECT 和宽泛兜底之前，并检查 `rules`、`rule-providers`、脚本覆写和合并顺序。对 Claude 进程的 UDP 在代理规则后立即加拒绝规则，节点或隧道失败时必须得到连接失败证据，不能落到直连。
+2. **其他产品切换隔离。** 切换其他产品的节点或代理组后，重新核对 Claude 组的选择、节点、实际出口和连接日志。Claude 的出口不得跟随其他产品的自动选择变化。手动关闭 VPN/TUN 后的保护属于单独的物理网卡防火墙或浏览器策略范围，另行取得授权、测试和报告，不能用隧道运行时的规则验收替代。
+3. **IP、DNS、WebRTC 三层验收。** 分别记录代理网页的出口 IP、Claude 域名的解析器和解析链、浏览器 WebRTC 的国内/国外 STUN 候选。至少覆盖实际使用的 Chrome/Edge 或移动端，域名和数字 IP 各取样本；调整 WebRTC 后，用网页语音或视频会议做一次有界回归。国内服务继续使用明确授权的 DIRECT，国外默认流量和 Claude 保护规则分别验证，不能把某一层的通过结论扩展到其他层。对已确认的公网出口，把 CleanIP 的纯净度、地址类型和风险项列入审查。[CleanIP 报告读取方法](references/route-and-ip-quality.md#cleanip-报告)
+4. **多设备复用同一已验证线路。** 用户需要手机时，向手机和电脑交付同一已验证节点/出口和对应的 Claude 保护策略，分别检查客户端实际模式、DNS、WebRTC 和故障行为。电脑上的 Windows 进程规则不会自动覆盖手机应用。
+5. **规则更新保留定制。** 规则列表和地理数据按客户端支持的机制继续自动更新。更新前备份订阅、合并配置、持久覆写和哈希，更新后深比较并复核 Claude 固定线路、域名覆盖、DNS、WebRTC 策略和国内 DIRECT。发现更新覆盖定制时修复持久覆写或合并入口，不以关闭所有更新换取保留配置。
+6. **代理来源审计。** 部署前后检查系统代理、环境变量、shell 启动文件、npm/yarn/pnpm、Git、Claude settings、`ANTHROPIC_*`/`CLAUDE_*` 和 Homebrew 配置。输出或交付日志前隐藏 API Key、订阅 URL、密码、token 和精确私有地址。
 
 ## 可复用检查脚本
 
@@ -69,9 +83,10 @@ python scripts/probe_proxy.py --proxy http://127.0.0.1:17890 --expected-exit-ip 
 
 ## 完成条件与交付
 
-- 服务端验收：服务运行、配置持久化，服务端与最终订阅参数一致，独立测试使用最终成品。
+- 确认服务正在运行、配置已持久化，服务端与最终订阅参数一致。使用最终订阅进行独立测试。变更代理协议后，按[协议、BBR 与订阅终验](references/protocol-verification.md)复核本次涉及的项目。
 - HTTPS 验证链和主机/IP 身份成功，订阅返回正确格式；不要用忽略证书错误作为验收。
 - 新部署先完成独立路径、延迟、小请求、出口和 DNS；多协议逐条及组合验收，吞吐按授权范围另测。维护局部配置无需重跑全部部署验收。保留失败样本，区分“授权改动完成”和“全部故障已消除”。
+- 新部署或线路变更必须附带 Claude 固定线路/故障拒绝直连、IP/DNS/WebRTC 结果、规则更新前后差异及代理来源审计状态；未适用项目明确写出“未适用”，未测试项目写出“未验证”。
 - 本机单列“只读检查完成 / 变更待授权 / 已应用 / 已实测 / 未验证”。只有本机对应操作已明确获准，才刷新/导入并验证原客户端及其持久来源；尚未获准时交付检查和建议即可。用户说“目前可上网”记为用户确认，不捏造自动测试结果或具体出口。
 - 核对流量计数来源、单位和重置规则；证书续期任务和 reload 链路可用。实际未来续期尚未发生时不要声称已经验证过。
 - 提供私有订阅文件、受限管理信息、简短使用/续期/回滚说明及脱敏结果。明确订阅端口与代理端口的用途。

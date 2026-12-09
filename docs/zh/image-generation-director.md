@@ -1,14 +1,22 @@
 # image-generation-director
 
-`image-generation-director` 是偏创意总监的图片与短视频前期技能，负责生图方向、提示词修复、趋势选题、账号内容建议、AI 视频概念和故事板规划。
+`image-generation-director` 是偏创意总监的图片技能，负责生图方向、提示词修复、风格锁定、图文选题、九宫格与图文轮播、静态故事版。
 
 ## 什么时候用
 
 - 你要优化或重写生图 prompt
 - 你要保留原始画面效果，同时修掉污染词或过度保守改写
 - 你要做海报、人像、产品图、写真、贴纸、微型世界、机甲或 3D CG 风格图
-- 你要诊断抖音/小红书/TikTok 低流量、新号内容方向或选题
-- 你要把图片概念延展成短视频或分镜
+- 你要做抖音/小红书/TikTok 的图文、封面、九宫格或轮播选题
+- 你要为分镜或图生视频准备一张干净的首帧静图
+
+## 不在这里做
+
+- 视频分镜板、AI 导演分镜板、首尾帧包：`short-video-storyboard`
+- 图生视频、动态壁纸、Live Photo 提示词：`ai-video-prompt-director`
+- 抖音账号低流量诊断、限流排查、AI 视频方向：`douyin-ai-creator-lab`
+
+这三个技能在 ClaudeMovie 项目里维护，按名字调用。
 
 ## 重点
 

@@ -17,6 +17,47 @@
 
 先盘点当前 PROXY 的实际节点、嵌套组及回退成员，保护组内不能有可选 DIRECT。核对 mode=rule、有效进程识别（必要时 `find-process-mode: always`）、TUN 接管和版本支持。`strict-route` 是 TUN 的一层保护，不是核心退出后的系统防火墙。
 
+## Claude 专用固定线路与故障拒绝直连
+
+新 VPS 或正式订阅涉及 Claude 时，先建立与其他产品隔离的专用代理组。推荐使用 `select` 组并只放入一条已验证节点，保持手动选择；组内不放 `DIRECT`、自动 `fallback`、负载均衡或其他产品共用的自动切换成员。需要冗余时也要由用户手动切换并重新验收，不能让故障自动换节点。
+
+至少核对这些主机的最终运行命中：
+
+- `claude.ai`
+- `api.anthropic.com`
+- `anthropic.com`
+- `claude.com`
+- `claudeusercontent.com`
+
+再结合 Claude Code、桌面客户端或浏览器连接日志补充实际出现的 API、资源、登录和更新主机。主机清单需要同时检查 `rules`、`rule-providers`、脚本覆写和客户端合并顺序，域名规则放在国内 DIRECT、宽泛规则和兜底规则之前。一个单独的 `PROXY` 规则不能代替组成员审计和故障测试。
+
+示例只表达顺序和组边界，节点名、Claude Code 路径和其他国内规则按现场替换：
+
+```yaml
+proxy-groups:
+  - name: CLAUDE_FIXED
+    type: select
+    proxies:
+      - CLAUDE_VERIFIED_NODE
+
+rules:
+  - DOMAIN,api.anthropic.com,CLAUDE_FIXED
+  - DOMAIN-SUFFIX,anthropic.com,CLAUDE_FIXED
+  - DOMAIN-SUFFIX,claude.ai,CLAUDE_FIXED
+  - DOMAIN-SUFFIX,claude.com,CLAUDE_FIXED
+  - DOMAIN-SUFFIX,claudeusercontent.com,CLAUDE_FIXED
+  # Claude Code 的实际进程路径须先现场核对。
+  - PROCESS-PATH-REGEX,(?i)^C:\\Users\\<user>\\AppData\\(Local\\AnthropicClaude|Roaming\\Claude\\claude-code)\\.*\.exe$,CLAUDE_FIXED
+  - AND,((NETWORK,udp),(PROCESS-PATH-REGEX,(?i)^C:\\Users\\<user>\\AppData\\(Local\\AnthropicClaude|Roaming\\Claude\\claude-code)\\.*\.exe$)),REJECT
+  # 其他已授权国内 DIRECT 和普通兜底规则放在保护规则之后。
+```
+
+对浏览器访问 Claude，域名规则覆盖 TCP 页面和 API 请求；WebRTC、STUN、TURN 或数字 IP 连接需要另行检查浏览器 UDP 规则和物理网卡路径。节点失效、代理监听失效或组内节点不可用时，Claude 请求必须失败并留下连接/规则证据。检查规则末尾、嵌套组、`MATCH`、`rule-providers` 和脚本是否提供了 DIRECT 回退。
+
+隧道仍运行时的规则拒绝与手动关闭 VPN/TUN 后的保护是两个范围。后者需要按授权配置 Claude/Claude Code 的物理网卡出站 Block、浏览器策略或其他 fail-closed 机制，并单独测试；不能以隧道运行时的命中结果替代关闭后的保护验收。
+
+切换其他产品的代理组或节点后，重新记录 `CLAUDE_FIXED` 的选择、节点 server/port、实际出站 IP 和连接日志，确认 Claude 出口没有跟随其他产品自动变化。手机需要使用时，分别核对同一已验证线路在移动客户端上的选择、DNS、WebRTC 和故障行为，Windows 进程规则不会覆盖手机应用。
+
 下面是合并顺序示例，假定已核实组名为 PROXY、受保护进程为 claude.exe、浏览器为 chrome.exe；按现场替换/扩展，保留其他已授权规则，不整段覆盖现有 rules：
 
 ```yaml
@@ -78,6 +119,8 @@ Mihomo `any:53` 省略协议时只表示 UDP；TCP 要另查 `tcp://any:53`。Wi
 ## 核心退出后的物理网卡保护
 
 采用按已确认程序/应用包、物理出口接口限定的出站 Block，覆盖相关协议、IPv4/IPv6 和实际网络配置文件；保留 loopback、TUN 与代理核心自身的联网路径。不要用全程序 Any 接口阻断替代，以免破坏本机服务、DNS 或代理自身。程序要直连授权国内站点时，由仍在运行的核心完成 DIRECT 出站；核心不可用时这些程序的相关请求也会失败，这是需要说明的可用性代价。
+
+用户明确要求防止国外 AI 或国外 HTTP/HTTPS 走中国物理出口时，默认盘点 ChatGPT/Codex、Claude 桌面端与 Claude Code（若存在）、Cursor、Gemini、Copilot、Chrome 和 Edge 的当前实际路径。为每个路径建立 TCP 80/443 与 UDP 443 的出站 Block，回环到 `127.0.0.1:7890` 的代理连接不匹配这些规则。WinHTTP 用户和机器作用域都指向同一回环代理，绕过列表只保留 localhost、回环和 RFC1918 私网段，避免类似 `172.2*` 的宽泛模式。Claude 未启动时不得为检查而打开或请求服务。规则生成前备份 WinHTTP、现有同名前缀规则、DNS 来源和网卡状态，应用后检查 ActiveStore、规则路径和 WinHTTP，并用独立 IP/DNS 及故障回退测试复核。
 
 修改前记录规则身份及应用/地址/端口/接口/服务/用户过滤器，按实际程序路径和包名生成，验证 ActiveStore 与有效配置文件。已有防火墙关闭时，重新启用会激活旧规则；先审查影响，不把历史“Allow 默认值 + 39 条规则”当成整机安全基线，不覆盖用户已有默认动作。
 

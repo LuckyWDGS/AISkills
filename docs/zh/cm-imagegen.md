@@ -11,6 +11,8 @@
 
 2.5 Sunburst/Flare 保留 `quality=max`，不自动加 complexity；显式选择其他模型或参数时优先保留你的选择。服务和密钥复用本机配置，失败时不会自动切换提供方或接口。
 
+每次生成会写本地任务台账，并在图片旁写 `.cm.json` 来源记录；命令超时或结果不明时先运行 `recover` 查看或恢复任务，不直接重发。长中文提示词可用 `--prompt-file`。
+
 ## 语言模型与 SVG 作者
 
 这三个位置分别控制不同环节：
@@ -49,4 +51,4 @@ PNG、JPEG、WebP 用于常规位图。GIF 需要所选模型的 GIF preview 权
 
 安装和完整使用方法见 [中文使用说明](../../skills/cm-imagegen/README.zh-CN.md)，参数、互斥条件及方图／横图／竖图测试见 [格式与尺寸规则](../../skills/cm-imagegen/references/formats-and-sizes.md)。技能执行规则以 [SKILL.md](../../skills/cm-imagegen/SKILL.md) 为准。
 
-历史模型评分、画幅实测、SVG/GIF 与网关排查已集中保存在 [测试归档](../../skills/cm-imagegen/local-tests/README.md)，其中保留原图、提示词和请求记录。
+历史模型评分、画幅实测、SVG/GIF 与网关排查的结论见 [测试结论摘要](../../skills/cm-imagegen/references/test-findings.md)。原图、提示词和请求记录只保存在测试机本地，不随仓库分发。

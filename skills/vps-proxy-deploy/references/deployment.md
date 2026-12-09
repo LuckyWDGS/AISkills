@@ -30,6 +30,16 @@
 5. 私有 DNS 如果启用，监听 loopback，验证代理服务进程到 DNS 的可达性、上游 TLS 以及客户端实际解析路径。仅安装 AdGuard Home 不代表客户端正在使用它。
 6. 运行所用核心的配置检查，成功后仅重载相关服务。检查 `systemctl`、实际监听和错误日志，再确认数据库/面板配置已反映在运行时。服务 active 不等于节点可用。
 
+## 部署交付前的强制应用保护
+
+若用户会使用 Claude，服务端和最终订阅交付前必须准备并验收客户端可表达的 fail-closed 约束：
+
+- 为 `claude.ai`、`api.anthropic.com`、`anthropic.com`、`claude.com`、`claudeusercontent.com` 及实际日志发现的 Claude 主机建立独立手动代理组，使用一条已验证线路，组内没有 `DIRECT`、自动 fallback 或其他产品共享的自动换节点成员。
+- 订阅和本机持久覆写把 Claude 域名/Claude Code 进程规则放在国内 DIRECT 和普通兜底之前；节点失败、监听失效或组不可用时新连接应拒绝。UDP、WebRTC、TURN 和数字 IP 连接另行验证。
+- 记录出口 IP、DNS 解析链和 WebRTC 候选的国内/国外结果。用户需要手机时，为电脑和手机分别导入同一已验证线路并检查实际选择，不能只交付电脑节点。
+- 规则列表继续自动更新。更新前备份原始订阅、持久覆写和哈希，更新后做语法检查、深比较和 Claude/国内 DIRECT/DNS/WebRTC 回归；自定义保护丢失时修复合并入口而不是关闭更新。
+- 交付报告列出代理来源审计状态，包括系统代理、环境变量、包管理器、Git、Claude settings 和 `ANTHROPIC_*`/`CLAUDE_*`。分享报告前先脱敏秘密。
+
 [3x-ui 官方项目及发行版](https://github.com/MHSanaei/3x-ui)、[官方 API 文档](https://github.com/MHSanaei/3x-ui/blob/main/docs/content/docs/en/reference/api/inbounds.mdx)、[AdGuard Home 文档](https://github.com/AdguardTeam/AdGuardHome/wiki/Configuration)。部署时读取与安装版本匹配的文档或源代码；不要把 main 分支的新 API 套到旧版本。
 
 ## 低权限服务与续期联动

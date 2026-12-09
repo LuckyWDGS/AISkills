@@ -1,0 +1,4 @@
+interface:
+  display_name: "公众号故事图文"
+  short_description: "以关注转化和阅读量为核心，创作连续角色故事，制作发布并做七天复盘"
+  default_prompt: "使用 $wechat-story-publisher 按当前阶段处理公众号故事：以关注转化和阅读量为核心，优先建立角色与系列的持续关注理由，完成故事、标题与配图并按授权保存或发布，复盘每篇满7天后的阅读、分享和新增关注。"

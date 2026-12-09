@@ -29,5 +29,6 @@ transport-probes/
 # Job ledgers may hold provider addresses and poll URLs
 .cm-jobs/
 
-# Third-party gateway source copied for diagnostics; keep local, do not redistribute
-local-tests/**/source/
+# Live test archive: images, request logs, gateway diagnostics and copied third-party code.
+# Holds provider addresses; keep local. Findings: references/test-findings.md
+local-tests/

@@ -1,6 +1,18 @@
 # 检测站、评分与真实出口证据
 
-用于用户要求 Net.Coffee、ping0 或环境评分检查的场景。检测站是观测工具，不是 AI 服务的官方风控接口。先完成路径、功能和泄漏验证，再解释分数；不要为了达到阈值伪造设备或修改正常语言、字体。
+用户说“检查我的 IP”时，先在所测设备和浏览器读取网页所见的公网 IP。通过本地代理运行脚本时，核对两个独立回显，再用同一个完整地址查信誉。只给了一个待查地址时，可以直接查库；DNS 和 WebRTC 需要实际浏览器参与。
+
+## 日常自检怎么选
+
+| 想回答的问题 | 首选与复核 | 记录什么 |
+| --- | --- | --- |
+| 出口属于哪类网络？ | 优先用 IPinfo 查 ASN、公司和地址类型，ping0 补充中文地址标签与风险值。遇到住宅、移动或机房标签分歧时，核对 IP2Location 的 Usage Type、MaxMind 的 Connection Type 和运营商登记。[多库字段说明](route-and-ip-quality.md) | 完整目标 IP、国家、运营商、原始标签和证据范围。AS Type 为 ISP 只说明运营商类别，固定家宽需要接入层证据。 |
+| 有哪些代理或欺诈标记？ | 用 [Scamalytics](https://scamalytics.com/ip) 的目标 IP 详情读取 Fraud Score、风险等级、VPN、Tor、Public Proxy、Datacenter 等字段。需要第二种判断时用 [IPQualityScore](https://www.ipqualityscore.com/free-ip-lookup-proxy-vpn-test) 的正式查询。 | 原分、量表方向、站方分档及评分依据。Scamalytics 有时按运营商流量估分。IPQS 按页面实际结果记录 proxy、VPN、Tor、recent abuse。只有介绍页、示例或登录提示时写明缺项。 |
+| 浏览器实际暴露了什么？ | 优先在日常浏览器运行 BrowserLeaks 的 [DNS](https://browserleaks.com/dns) 和 [WebRTC](https://browserleaks.com/webrtc) 专项。用 [Whoer](https://whoer.net/) 补充环境得分、扣分项与时区。 | 等动态结果完成。记录 DNS 解析器数量、运营商和国家。将同页网页 IP 与 WebRTC 公网候选逐一比较，另记局域网地址或 mDNS。核对系统时区、浏览器时区与出口库时区，按测试日期比较 UTC 偏移。 |
+
+汇总时按“检测时间与浏览器｜网页出口｜地址类型｜各站原分和依据｜DNS 国家｜WebRTC 是否出现第二个公网地址｜时区｜未验证项”填写。内置浏览器和日常 Chrome 分别注明。公网候选与网页出口不同，可以确认页面看到了第二个地址；要认定它是物理宽带出口，还需独立的路径证据。DNS 解析器使用 IPv6 只说明解析器的地址族。
+
+Scamalytics、IPQS 的欺诈分越高代表站方评估的风险越高，CleanIP 纯净度分的方向相反。用户提到的 30 和 75 可随所属量表记录，不能据此推断 Claude 的账号风控阈值。Whoer 的百分比取页面加载完的值，和 DNS、WebRTC 的实测结果分别报告。多站转引同一上游时标明来源，避免重复计数。
 
 ## 先记录测试对象
 
@@ -20,6 +32,7 @@
 
 | 来源 | 检查重点 |
 | --- | --- |
+| [CleanIP](https://cleanip.io/) | 对已确认的目标读取站方评分、地址属性与风险项，分别标出主机和网段证据。[CleanIP 报告读取方法](route-and-ip-quality.md#cleanip-报告) |
 | [Net.Coffee Claude](https://ip.net.coffee/claude/) / IP 查询页 | 总分、IP信誉、出口一致性、DNS、WebRTC是不同项目；保留实际返回 IP、CIDR、ASN、分类及脚本版本 |
 | [ping0](https://ping0.cc/) | 记录是否取得指定 IP 的正式结果；Turnstile/其他验证页表示未测完，不绕过挑战，不编造绿色 |
 | [Vercel 环境检测](https://fuck-claude.vercel.app/zh/) | 浏览器分项、IP纯净度 API 和命令行估算接口分别报告；保留 estimate、coverage、未检测项 |
