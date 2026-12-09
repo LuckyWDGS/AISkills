@@ -5,19 +5,49 @@ operation, use public Epic editor/Python APIs through
 [background Python Remote Execution](official-python-remote.md). There is no
 custom-plugin transport.
 
+## Contents
+
+- [Live contract](#live-contract)
+- [Code layout](#code-layout)
+- [Schema cache and call cost](#schema-cache-and-call-cost)
+- [Batch: ordered steps and writes](#batch-ordered-steps-and-writes)
+- [ProgrammaticToolset batching](#programmatictoolset-batching)
+- [Observed inventory](#observed-inventory)
+- [Selection rule](#selection-rule)
+- [Limits and safety](#limits-and-safety)
+
 ## Live contract
 
 - Endpoint: `http://127.0.0.1:8000/mcp`
 - Transport: Streamable HTTP POST with JSON or SSE responses for `tools/call`
-- Negotiated protocol: `2025-11-25` (also accepts older client versions and upgrades them)
-- Session: retain `Mcp-Session-Id`; send `notifications/initialized` before other session methods
-- Capabilities: tools with `listChanged=true`; resources currently empty; prompts unsupported
-- Discovery: read all `tools/list` pages. With `bEnableToolSearch=true`, it exposes `list_toolsets`, `describe_toolset`, and `call_tool`; otherwise it exposes native qualified tool names. The client detects both modes without changing editor settings.
-- Console startup syntax: `ModelContextProtocol.StartServer 8000`; stop with `ModelContextProtocol.StopServer`. Do not use mouse/keyboard to send these commands for this user unless explicitly requested; use authorized config/launch routes instead.
-- Epic-only launch: enable the `ModelContextProtocol` plugin and required domain toolsets, then use `-ModelContextProtocolStartServer -ModelContextProtocolPort=8000`. The older `-StartModelContextProtocolServer` spelling is deprecated in the installed 5.8.4 source. Config-driven auto-start skips commandlets; the explicit start flag opts them in.
-- Preferred persistence: set `bAutoStartServer=true`, `ServerUrlPath=/mcp`, `ServerPortNumber=8000`, and `bEnableToolSearch=true` in `Editor / General / ModelContextProtocolSettings`
+- Negotiated protocol: `2025-11-25` (also accepts older client versions and
+  upgrades them)
+- Session: retain `Mcp-Session-Id`; send `notifications/initialized` before
+  other session methods
+- Capabilities: tools with `listChanged=true`; resources currently empty;
+  prompts unsupported
+- Discovery: read all `tools/list` pages. With `bEnableToolSearch=true`, it
+  exposes `list_toolsets`, `describe_toolset`, and `call_tool`; otherwise it
+  exposes native qualified tool names. The client detects both modes without
+  changing editor settings.
+- Console startup syntax: `ModelContextProtocol.StartServer 8000`; stop with
+  `ModelContextProtocol.StopServer`. Do not use mouse/keyboard to send these
+  commands for this user unless explicitly requested; use authorized
+  config/launch routes instead.
+- Epic-only launch: enable the `ModelContextProtocol` plugin and required domain
+  toolsets, then use
+  `-ModelContextProtocolStartServer -ModelContextProtocolPort=8000`. The older
+  `-StartModelContextProtocolServer` spelling is deprecated in the installed
+  5.8.4 source. Config-driven auto-start skips commandlets; the explicit start
+  flag opts them in.
+- Preferred persistence: set `bAutoStartServer=true`, `ServerUrlPath=/mcp`,
+  `ServerPortNumber=8000`, and `bEnableToolSearch=true` in
+  `Editor / General / ModelContextProtocolSettings`
 
-The project-settings `MCPClientToolset` list is the opposite direction: it makes UE consume an external MCP server. Do not use its root URL or Legacy SSE entry to connect Codex to UE. The UE server endpoint includes `/mcp` and uses Streamable HTTP.
+The project-settings `MCPClientToolset` list is the opposite direction: it makes
+UE consume an external MCP server. Do not use its root URL or Legacy SSE entry
+to connect Codex to UE. The UE server endpoint includes `/mcp` and uses
+Streamable HTTP.
 
 ### UE 5.8 response-mode compatibility
 
@@ -40,33 +70,41 @@ python scripts/builtin_mcp.py describe-toolset EditorToolset.EditorAppToolset
 python scripts/builtin_mcp.py call IsPIERunning --toolset EditorToolset.EditorAppToolset --args '{}'
 ```
 
-`ensure` checks the endpoint and explains Epic-only startup if unavailable. It never starts or relaunches an editor.
+`ensure` checks the endpoint and explains Epic-only startup if unavailable. It
+never starts or relaunches an editor.
 
-Use `--args-file <utf8-json-file>` for complex call arguments on PowerShell. The client resolves unique toolset class suffixes against the live inventory, verifies the tool is present in its schema, handles pagination and either JSON/SSE response mode, and treats MCP `isError=true` as failure. It does not switch transport or retry writes on a tool error.
+Use `--args-file <utf8-json-file>` for complex call arguments on PowerShell. The
+client resolves unique toolset class suffixes against the live inventory,
+verifies the tool is present in its schema, handles pagination and either
+JSON/SSE response mode, and treats MCP `isError=true` as failure. It does not
+switch transport or retry writes on a tool error.
 
 ## Code layout
 
 `scripts/builtin_mcp.py` and `scripts/python_remote.py` are thin entry points
-over the `scripts/ue_mcp` package: `protocol` (messages, errors), `client`
-(HTTP session, discovery, schema cache, session reuse), `schema` (brief
-views), `editor` (which editor serves an endpoint), `batch` (ordered steps with
+over the `scripts/ue_mcp` package: `protocol` (messages, errors), `client` (HTTP
+session, discovery, schema cache, session reuse), `schema` (brief views),
+`editor` (which editor serves an endpoint), `batch` (ordered steps with
 readback), `remote` (Python Remote Execution), `capture` (EditorAppToolset
-images, `scripts/capture.py`), `preflight` (session facts), `throttle` (background throttle off
-for a block, with crash recovery), `skill_api` (what sibling skills import through their `mcp.py`
-shims) and `cli`. `scripts/live_smoke.py` samples the skills' CLI workflows against a
-running editor (`--write` adds the write paths in a scratch folder it deletes), and `scripts/record_fixtures.py` re-records the material and
-Niagara contract-test fixtures (`--check` only reports drift). Python 3.10+.
+images, `scripts/capture.py`), `preflight` (session facts), `throttle`
+(background throttle off for a block, with crash recovery), `skill_api` (what
+sibling skills import through their `mcp.py` shims) and `cli`.
+`scripts/live_smoke.py` samples the skills' CLI workflows against a running
+editor (`--write` adds the write paths in a scratch folder it deletes), and
+`scripts/record_fixtures.py` re-records the material and Niagara contract-test
+fixtures (`--check` only reports drift). Python 3.10+.
 
 ## Schema cache and call cost
 
 Client state lives under `%LOCALAPPDATA%/unreal-engine-mcp` (`$XDG_CACHE_HOME`
-elsewhere; override the root with `UE_MCP_CACHE_DIR`): `schemas/` and `sessions/`.
-Search-mode toolset schemas are cached per live inventory. The cache key hashes the live `tools/list`
-and toolset list, so enabling or disabling a toolset plugin starts a fresh
-cache. A tool missing from a cached schema is re-checked live, and a tool error
-on a cached schema deletes that entry (the call itself is never retried). Use
-`--refresh-schema` to refresh the inventory as well as schemas, including on a
-resumed session, or `--no-cache` to bypass the schema cache.
+elsewhere; override the root with `UE_MCP_CACHE_DIR`): `schemas/` and
+`sessions/`. Search-mode toolset schemas are cached per live inventory. The
+cache key hashes the live `tools/list` and toolset list, so enabling or
+disabling a toolset plugin starts a fresh cache. A tool missing from a cached
+schema is re-checked live, and a tool error on a cached schema deletes that
+entry (the call itself is never retried). Use `--refresh-schema` to refresh the
+inventory as well as schemas, including on a resumed session, or `--no-cache` to
+bypass the schema cache.
 
 The server answers on the editor's tick. With the editor preference **Use Less
 CPU when in Background** (`bThrottleCPUWhenNotForeground`, Editor Preferences >
@@ -89,10 +127,10 @@ that file is shared by every project of the engine version. An editor crash or a
 killed job therefore leaves the preference off. Record the original value in a
 file before changing it, restore from that record at the next opportunity, and
 check the ini after any crash. Never change it silently, and never leave it
-changed. The same holds for every `SetSectionProperties` write: treat it as saved.
-`ue_mcp.throttle.unthrottled(client, enabled)` does exactly this (marker file in the client
-state directory, shared with the Sequencer skill's `--unthrottle`); `umg_build.py --unthrottle`
-uses it.
+changed. The same holds for every `SetSectionProperties` write: treat it as
+saved. `ue_mcp.throttle.unthrottled(client, enabled)` does exactly this (marker
+file in the client state directory, shared with the Sequencer skill's
+`--unthrottle`); `umg_build.py --unthrottle` uses it.
 
 A fresh CLI `call` needs six requests (initialize, initialized, `tools/list`,
 `list_toolsets`, the call, close): ~2 s while throttled. The CLI therefore keeps
@@ -189,11 +227,12 @@ bounded timeout rather than inside a batch.
 
 ## Observed inventory
 
-The 2026-11-25 live check of UE 5.8.4 with `AllToolsets` enabled listed **52 toolsets / 830
-tools** (SequencerTools 140, SequencerControlRigTools 72, BlueprintTools 53, NiagaraToolset_System
-46, ControlRigTools 44, PCGToolset 30, UMGToolSet 23). `SequencerAnimMixerToolset`, `MVVMToolset`
-and `LiveCodingToolset` are separate official plugins that `AllToolsets` does not enable. The
-figures below are from earlier audits of smaller plugin sets.
+The 2026-11-25 live check of UE 5.8.4 with `AllToolsets` enabled listed **52
+toolsets / 830 tools** (SequencerTools 140, SequencerControlRigTools 72,
+BlueprintTools 53, NiagaraToolset_System 46, ControlRigTools 44, PCGToolset 30,
+UMGToolSet 23). `SequencerAnimMixerToolset`, `MVVMToolset` and
+`LiveCodingToolset` are separate official plugins that `AllToolsets` does not
+enable. The figures below are from earlier audits of smaller plugin sets.
 
 The 2026-10-28 live UE 5.8.4 audit enabled `ModelContextProtocol`, `EditorToolset`,
 `NiagaraToolsets` and `ConfigSettingsToolset` in one Blueprint project. It exposed
@@ -202,7 +241,11 @@ and the five Niagara domains 56. These are plugin-dependent project counts.
 See [blueprint-programming-mcp.md](blueprint-programming-mcp.md) for the
 programming workflow and the observed localized DSL decompiler limitation.
 
-Historical baseline only: the UE 5.8.0 `UnrealAI` editor exposed 54 toolsets and 833 underlying tools on 2026-07-15. This is not the 5.8.4 total, nor proof of a hotfix addition/removal: project plugins change availability. See [ue-5.8.4-audit.md](ue-5.8.4-audit.md) for the current release/source audit. Runtime discovery is authoritative.
+Historical baseline only: the UE 5.8.0 `UnrealAI` editor exposed 54 toolsets and
+833 underlying tools on 2026-07-15. This is not the 5.8.4 total, nor proof of a
+hotfix addition/removal: project plugins change availability. See
+[ue-5.8.4-audit.md](ue-5.8.4-audit.md) for the current release/source audit.
+Runtime discovery is authoritative.
 
 | Area | Notable toolsets and coverage |
 |---|---|
@@ -219,11 +262,17 @@ Historical baseline only: the UE 5.8.0 `UnrealAI` editor exposed 54 toolsets and
 | Gameplay systems | GameplayTags, GameplayCue, AttributeSet, AbilitySystem inspection, StateTree, BehaviorTree, Conversation, WorldConditions, DataRegistry |
 | Skills and assistant | Agent skill list/read/create/update tools plus assistant-state inspection |
 
-Largest individual toolsets observed: Sequencer 140, Sequencer Control Rig 72, Blueprint 53, Niagara System 46, Control Rig 44, PCG 30, UMG 23, Material 22, Keyframing 22, Skeletal Mesh 22.
+Largest individual toolsets observed: Sequencer 140, Sequencer Control Rig 72,
+Blueprint 53, Niagara System 46, Control Rig 44, PCG 30, UMG 23, Material 22,
+Keyframing 22, Skeletal Mesh 22.
 
 ## Selection rule
 
-Always prefer built-in MCP when a discovered tool covers the operation. It provides live JSON schema, typed `refPath` object references, structured errors, direct ToolsetRegistry integration, and official UE 5.8 domain tools. This is especially valuable for Sequencer, Control Rig, Blueprint, Niagara, Slate UI automation, PCG, UMG, physics assets, automation tests, logs, and Live Coding.
+Always prefer built-in MCP when a discovered tool covers the operation. It
+provides live JSON schema, typed `refPath` object references, structured errors,
+direct ToolsetRegistry integration, and official UE 5.8 domain tools. This is
+especially valuable for Sequencer, Control Rig, Blueprint, Niagara, Slate UI
+automation, PCG, UMG, physics assets, automation tests, logs, and Live Coding.
 
 Do not infer absence from this snapshot: Epic can add tools without a skill update.
 Re-run live discovery, inspect likely toolsets, and use official MCP whenever
@@ -238,8 +287,10 @@ Before every underlying call:
 1. Run `list-toolsets` if the target toolset is unknown.
 2. Run `describe-toolset <toolset> --brief`, then `describe-tool <toolset> <tool>`
    and copy the exact tool name and schema.
-3. Call with the full toolset name but the short underlying tool name, for example `IsPIERunning`.
-4. Treat the returned MCP text as potentially JSON-encoded; the bundled client decodes one layer automatically.
+3. Call with the full toolset name but the short underlying tool name, for
+   example `IsPIERunning`.
+4. Treat the returned MCP text as potentially JSON-encoded; the bundled client
+   decodes one layer automatically.
 
 For AI/NPC or World Partition arena work, keep the existing project architecture
 and apply the relevant [developer workflow](developer-workflow.md) patterns.
@@ -247,12 +298,19 @@ Choose runtime duration for the behavior under test rather than a fixed minimum.
 Use instance-level material overrides where appropriate, verify external-actor
 packages, and save the intended packages rather than global Save All.
 
-For official auto-start, use `ConfigSettingsToolset.ConfigSettingsToolset` with container `Editor`, category `General`, section `ModelContextProtocolSettings`. Read the live schema and values first, then set/save the four values listed above. This keeps future sessions independent of manual startup.
+For official auto-start, use `ConfigSettingsToolset.ConfigSettingsToolset` with
+container `Editor`, category `General`, section `ModelContextProtocolSettings`.
+Read the live schema and values first, then set/save the four values listed
+above. This keeps future sessions independent of manual startup.
 
 ## Limits and safety
 
 - Epic marks `ModelContextProtocol` Experimental.
-- The current server reports empty `serverInfo`, has no MCP auth layer, exposes no prompts, and exposes no resources in this project.
+- The current server reports empty `serverInfo`, has no MCP auth layer, exposes
+  no prompts, and exposes no resources in this project.
 - Keep it bound to loopback. Do not expose port 8000 to a network.
-- Starting the server prints the UE EULA Section 6(e) notice: data sent to an LLM is Licensed Technology, and the provider must not use it as training input.
-- Apply the skill's asset deletion, overwrite, transaction, Blueprint authoring, and verification rules regardless of transport.
+- Starting the server prints the UE EULA Section 6(e) notice: data sent to an
+  LLM is Licensed Technology, and the provider must not use it as training
+  input.
+- Apply the skill's asset deletion, overwrite, transaction, Blueprint authoring,
+  and verification rules regardless of transport.

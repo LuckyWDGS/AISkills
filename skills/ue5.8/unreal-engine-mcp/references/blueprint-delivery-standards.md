@@ -6,6 +6,16 @@ wired and pass a runtime check while still being unreadable, debug-looking, hard
 to diagnose and unexplained. Apply them to every authored or modified graph;
 `scripts/blueprint_lint.py` checks the mechanical parts.
 
+## Contents
+
+- [1. Design before wiring](#1-design-before-wiring)
+- [2. Evidence: state and logs first, screenshots only for visual questions](#2-evidence-state-and-logs-first-screenshots-only-for-visual-questions)
+- [3. Logging is part of the implementation](#3-logging-is-part-of-the-implementation)
+- [4. Readable graph layout](#4-readable-graph-layout)
+- [5. Chinese explanations for functions, variables and modules](#5-chinese-explanations-for-functions-variables-and-modules)
+- [Saving and backups](#saving-and-backups)
+- [Delivery check](#delivery-check)
+
 ## 1. Design before wiring
 
 Write a short feature brief and show it to the user before creating nodes for
@@ -75,10 +85,11 @@ are diagnosed from the log instead of guesswork:
   start/end time, hit actor). Warnings for broken invariants log regardless of
   `bDebugLog`.
 - Read them with `LogsToolset.GetLogEntries` during verification: pass
-  `category: "LogBlueprintUserMessages"` explicitly (without it the call fails with
-  "Log category ... not found") and the Blueprint name as a plain `pattern` (no
-  brackets). Quote the relevant lines in the report. A test that switches
-  `bDebugLog` on at runtime misses lines written before it did (BeginPlay). `bDebugLog` defaults to false at delivery unless the user wants it on.
+  `category: "LogBlueprintUserMessages"` explicitly (without it the call fails
+  with "Log category ... not found") and the Blueprint name as a plain `pattern`
+  (no brackets). Quote the relevant lines in the report. A test that switches
+  `bDebugLog` on at runtime misses lines written before it did (BeginPlay).
+  `bDebugLog` defaults to false at delivery unless the user wants it on.
 
 ## 4. Readable graph layout
 
@@ -210,15 +221,17 @@ categories without editing or saving, and reports:
 | `annotations_unchecked` | comment frames could not be read, usually because Python Remote Execution is off; frame coverage is unverified |
 
 The lint never fails with a traceback because frames are unreadable: it reports
-`annotations_unchecked` as a warning, so `--strict` still exits 1 and the handoff must say that
-frame coverage was not verified. `--no-frames` skips the frame read deliberately (categories
-are still checked); use it only when the user has accepted delivery without frame verification.
+`annotations_unchecked` as a warning, so `--strict` still exits 1 and the
+handoff must say that frame coverage was not verified. `--no-frames` skips the
+frame read deliberately (categories are still checked); use it only when the
+user has accepted delivery without frame verification.
 
-`--out` must be a new or empty directory: the previous capture is evidence, and the lint exits 2
-("Output directory must be new or empty") instead of overwriting it. A wrapper that reads
-`lint.json` afterwards must write each run to a fresh directory and stop on a non-zero exit with
-no report. One that did not showed the previous run's 64 warnings after a refactor that had
-actually removed them.
+`--out` must be a new or empty directory: the previous capture is evidence, and
+the lint exits 2 ("Output directory must be new or empty") instead of
+overwriting it. A wrapper that reads `lint.json` afterwards must write each run
+to a fresh directory and stop on a non-zero exit with no report. One that did
+not showed the previous run's 64 warnings after a refactor that had actually
+removed them.
 
 Geometry is estimated by `blueprint_geometry.py` from pins, default-value widgets
 and titles (the API has no node sizes), so treat layout counts as pointers to

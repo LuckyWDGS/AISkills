@@ -2,11 +2,12 @@
 
 These are selectable acceptance procedures, not completed UE tests. Use the
 [shared runtime result record](../../unreal-engine-mcp/references/shared-conventions.md#runtime-result-record).
-The builder and the inspector run in the background; the sampler, the legacy render and the
-builder's actor/animated-lens path require explicit UI opt-in. Do not enable that flag for a
-background task. A background build is structural evidence only. Use discovered official background
-operations where available and mark unsupported runtime checks `not_run` or
-`blocked` with the reason. Inspect structure without opening a timeline.
+The builder and the inspector run in the background; the sampler, the legacy
+render and the builder's actor/animated-lens path require explicit UI opt-in. Do
+not enable that flag for a background task. A background build is structural
+evidence only. Use discovered official background operations where available and
+mark unsupported runtime checks `not_run` or `blocked` with the reason. Inspect
+structure without opening a timeline.
 
 ## SEQ.Gameplay.Exit — play, finish, stop, skip and abort
 
@@ -57,8 +58,9 @@ operations where available and mark unsupported runtime checks `not_run` or
 
 - Record root display rate and tick resolution, each subsection's start offset
   (in the shot's ticks; the inspector also shows frames), time scale and local
-  playback range, and the root clock: only `Tick` stops while the game is paused. Preserve rational rates (30000/1001 is
-  different from 29.97); convert root time to local time explicitly.
+  playback range, and the root clock: only `Tick` stops while the game is
+  paused. Preserve rational rates (30000/1001 is different from 29.97); convert
+  root time to local time explicitly.
 - Sample first, intermediate and last visible frames per shot, each cut boundary
   and relevant transition/animation interval. For end-exclusive ranges use
   `end-1`; a key at `end` may shape interpolation without a live spawnable there.

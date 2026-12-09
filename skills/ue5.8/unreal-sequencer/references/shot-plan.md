@@ -1,9 +1,10 @@
 # Shot plan format
 
-`scripts/sequence_plan_apply.py` builds one Level Sequence from a JSON plan. Validate first
-(no flag). `--execute --project <Project>` builds in the background: no timeline is opened.
-Times are seconds (`time`, `start`, `end`, `seconds`) or display-rate frames (`frame`,
-`start_frame`, `end_frame`); the tool converts seconds with the sequence fps.
+`scripts/sequence_plan_apply.py` builds one Level Sequence from a JSON plan.
+Validate first (no flag). `--execute --project <Project>` builds in the
+background: no timeline is opened. Times are seconds (`time`, `start`, `end`,
+`seconds`) or display-rate frames (`frame`, `start_frame`, `end_frame`); the
+tool converts seconds with the sequence fps.
 
 Use a new candidate path for builds. Replacing a saved asset requires
 `--replace --backup-path /Game/.../LS_Backup --save`; a backup must be duplicated,
@@ -55,12 +56,19 @@ One plan per shot, then one for the master
 }
 ```
 
+## Contents
+
+- [Fields](#fields)
+- [Build modes](#build-modes)
+- [Output](#output)
+- [Not in the plan (use MCP tools directly)](#not-in-the-plan-use-mcp-tools-directly)
+
 ## Fields
 
-**sequence** - `path` (`/Game/...`; a name without the `LS_` prefix is a `naming` warning),
-`fps` (default 30), `seconds` or `end_frame` (playback end, exclusive); without them the last
-shot's or sub-sequence's end is used.
-Rates accept integers, decimals, `"30000/1001"`, or
+**sequence** - `path` (`/Game/...`; a name without the `LS_` prefix is a
+`naming` warning), `fps` (default 30), `seconds` or `end_frame` (playback end,
+exclusive); without them the last shot's or sub-sequence's end is used. Rates
+accept integers, decimals, `"30000/1001"`, or
 `{"numerator":24000,"denominator":1001}`. Decimals remain exact decimals;
 `29.97` is `2997/100`, not NTSC. Seconds use rational conversion to frames.
 Boundary keys may sit at `end_frame` for interpolation, but runtime samples of
@@ -68,76 +76,91 @@ spawnables must remain inside the playback range (`end_frame-1` is visible).
 
 **cameras[]** - each becomes a spawnable cine camera.
 - `id` (required, unique; also the binding tag), `label` (Sequencer display name).
-- `interpolation`: `cubic` (default), `linear`, `constant`, `break`, or `""` (smart auto).
-- `aim`: where a `look_at` label points: `bounds` (default, the actor's bounds centre) or `pivot`.
-- `focal`, `focus`, `aperture` on the camera are the lens of the first key unless that key
-  overrides them.
-- `keys[]`: `time`/`frame`, `location` [x, y, z] cm, and either `rotation` [pitch, yaw, roll] deg
-  or `look_at` (actor label or [x, y, z]); `focal` mm, `focus` cm or `"auto"` (distance to the
-  look-at point), `aperture` f-stop. Consecutive yaws are unwrapped so cubic keys never spin
-  the long way round.
+- `interpolation`: `cubic` (default), `linear`, `constant`, `break`, or `""`
+  (smart auto).
+- `aim`: where a `look_at` label points: `bounds` (default, the actor's bounds
+  centre) or `pivot`.
+- `focal`, `focus`, `aperture` on the camera are the lens of the first key
+  unless that key overrides them.
+- `keys[]`: `time`/`frame`, `location` [x, y, z] cm, and either `rotation`
+  [pitch, yaw, roll] deg or `look_at` (actor label or [x, y, z]); `focal` mm,
+  `focus` cm or `"auto"` (distance to the look-at point), `aperture` f-stop.
+  Consecutive yaws are unwrapped so cubic keys never spin the long way round.
 - `look_at` / `focus: "auto"` resolve from the target's build-time bounds/pivot
   snapshot. They do not create a live tracking constraint. For moving subjects,
   animate the camera/focus or use a separately verified tracking route. Sampling
   traces from the actual camera to the target's current evaluated bounds/pivot.
 
-**spawnables[]** - characters and props that exist only in the sequence (background build).
+**spawnables[]** - characters and props that exist only in the sequence
+(background build).
 - `id` (required, unique among cameras and spawnables; also the binding tag), `label`.
-- Exactly one of `skeletal_mesh` (a `SkeletalMeshActor`, in a `Characters` folder) or
-  `static_mesh` (a `StaticMeshActor`, in a `Props` folder): the mesh asset path, written on the
-  spawnable's template and read back.
-- `keys[]`: `time`/`frame`, `location` [x, y, z] (required on every key), optional `rotation`
-  [pitch, yaw, roll]; `interpolation` defaults to `linear`.
-- `animation` (skeletal only): `asset`, `start`, `end`. The asset must suit the mesh's skeleton;
-  nothing checks that.
-- `aim_height`: cm added to Z when a camera's `look_at` names this spawnable (a character's
-  pivot is at its feet). A camera `look_at` with a spawnable `id` aims at where the plan puts it
-  at that key's frame, so a camera can follow a moving character; the same snapshot rule applies.
+- Exactly one of `skeletal_mesh` (a `SkeletalMeshActor`, in a `Characters`
+  folder) or `static_mesh` (a `StaticMeshActor`, in a `Props` folder): the mesh
+  asset path, written on the spawnable's template and read back.
+- `keys[]`: `time`/`frame`, `location` [x, y, z] (required on every key),
+  optional `rotation` [pitch, yaw, roll]; `interpolation` defaults to `linear`.
+- `animation` (skeletal only): `asset`, `start`, `end`. The asset must suit the
+  mesh's skeleton; nothing checks that.
+- `aim_height`: cm added to Z when a camera's `look_at` names this spawnable (a
+  character's pivot is at its feet). A camera `look_at` with a spawnable `id`
+  aims at where the plan puts it at that key's frame, so a camera can follow a
+  moving character; the same snapshot rule applies.
 
-**audio[]** - sound sections on one audio track: `asset`, `start`, optional `end` (default: the
-sequence end).
+**audio[]** - sound sections on one audio track: `asset`, `start`, optional
+`end` (default: the sequence end).
 
-**shots[]** - camera cuts inside this sequence: `camera` (id), `start`, `end`. Shots must not
-overlap; gaps are warnings (the game camera shows through).
+**shots[]** - camera cuts inside this sequence: `camera` (id), `start`, `end`.
+Shots must not overlap; gaps are warnings (the game camera shows through).
 
-**subsequences[]** - a master's shot track: `sequence` (`/Game/...` Level Sequence that already
-exists), `start`, `end` in the master's time. Overlaps are errors, gaps warnings. A plan with
-both `shots` and `subsequences` gets a `mixed_master` warning: the master's own cuts take the
-view from the shots' cameras.
-- `offset` (seconds) or `offset_frame`: start the shot that far into its own sequence (a trim at
-  the head). The builder converts it to the shot's tick resolution, which is the unit of the
-  section's `startFrameOffset`, and reads it back. An offset that skips the whole shot is refused
-  before any write unless `loop` is true.
-- `loop`: let the shot section loop its sequence when the section is longer than the shot.
+**subsequences[]** - a master's shot track: `sequence` (`/Game/...` Level
+Sequence that already exists), `start`, `end` in the master's time. Overlaps are
+errors, gaps warnings. A plan with both `shots` and `subsequences` gets a
+`mixed_master` warning: the master's own cuts take the view from the shots'
+cameras.
+- `offset` (seconds) or `offset_frame`: start the shot that far into its own
+  sequence (a trim at the head). The builder converts it to the shot's tick
+  resolution, which is the unit of the section's `startFrameOffset`, and reads
+  it back. An offset that skips the whole shot is refused before any write
+  unless `loop` is true.
+- `loop`: let the shot section loop its sequence when the section is longer than
+  the shot.
 
 **playback** - how the sequence plays and ends; every value is written and read back.
 - `evaluation`: `with_sub_frames` (engine default) or `frame_locked`.
 - `clock`: `tick` (honours game pause and time dilation), `platform`, `audio`,
-  `relative_timecode`, `timecode`. Anything but `tick` is a `clock_ignores_pause` warning. Only
-  the root sequence's clock is used: set it on the master (`clock_on_shot` warning otherwise).
-  `play_every_frame` and `custom` have no MCP route.
-- `completion`: one "When Finished" for every section of this sequence, the spawn sections
-  included: `restore_state` puts animated properties back and removes spawned objects at the end,
-  `keep_state` leaves them (a faded screen stays faded, a spawned camera stays), `project_default`
-  defers to the sequence's default (Restore State in `BaseEngine.ini` unless the project changed it).
+  `relative_timecode`, `timecode`. Anything but `tick` is a
+  `clock_ignores_pause` warning. Only the root sequence's clock is used: set it
+  on the master (`clock_on_shot` warning otherwise). `play_every_frame` and
+  `custom` have no MCP route.
+- `completion`: one "When Finished" for every section of this sequence, the
+  spawn sections included: `restore_state` puts animated properties back and
+  removes spawned objects at the end, `keep_state` leaves them (a faded screen
+  stays faded, a spawned camera stays), `project_default` defers to the
+  sequence's default (Restore State in `BaseEngine.ini` unless the project
+  changed it).
 
-**player** - a Blueprint subclass of `LevelSequenceActor` that plays this sequence with these
-settings. The game places it in a level or spawns it, and starts it (auto play, or a trigger
-that calls `Play` on its `SequencePlayer`). Nothing is placed in a level; an existing asset is never
-overwritten. Give it to the master plan (`player_on_shot` warning otherwise).
-- `path` (`/Game/...`, named `BP_<SeqCode>_<Name>_Player`, in the sequence's `Blueprints` folder).
-- `auto_play`, `random_start`, `disable_movement`, `disable_look`, `hide_player`, `hide_hud`,
-  `disable_camera_cuts`, `pause_at_end`, `replicate`: true or false.
-- `loop`: 0 plays once, n repeats n more times, -1 loops forever. `play_rate`: speed multiplier.
-  `start_offset`: seconds into the playback range.
-- `finish`: `restore_state` or `keep_state` forces that mode on every section still active when
-  the sequence ends (sections that end earlier keep their own); `none` leaves them alone.
-Unset fields keep the engine defaults (no auto play, play once, rate 1, nothing disabled).
+**player** - a Blueprint subclass of `LevelSequenceActor` that plays this
+sequence with these settings. The game places it in a level or spawns it, and
+starts it (auto play, or a trigger that calls `Play` on its `SequencePlayer`).
+Nothing is placed in a level; an existing asset is never overwritten. Give it to
+the master plan (`player_on_shot` warning otherwise).
+- `path` (`/Game/...`, named `BP_<SeqCode>_<Name>_Player`, in the sequence's
+  `Blueprints` folder).
+- `auto_play`, `random_start`, `disable_movement`, `disable_look`,
+  `hide_player`, `hide_hud`, `disable_camera_cuts`, `pause_at_end`, `replicate`:
+  true or false.
+- `loop`: 0 plays once, n repeats n more times, -1 loops forever. `play_rate`:
+  speed multiplier. `start_offset`: seconds into the playback range.
+- `finish`: `restore_state` or `keep_state` forces that mode on every section
+  still active when the sequence ends (sections that end earlier keep their
+  own); `none` leaves them alone. Unset fields keep the engine defaults (no auto
+  play, play once, rate 1, nothing disabled).
 
-**actors[]** - level actors bound as possessables, by exact label (UI builder only; a plan
-cannot combine `actors` with `spawnables`).
-- `keys[]`: `time`/`frame` with `location` (world) or `offset` (from the actor's current
-  location) and optional `rotation`. Unkeyed channels hold the actor's current transform.
+**actors[]** - level actors bound as possessables, by exact label (UI builder
+only; a plan cannot combine `actors` with `spawnables`).
+- `keys[]`: `time`/`frame` with `location` (world) or `offset` (from the actor's
+  current location) and optional `rotation`. Unkeyed channels hold the actor's
+  current transform.
 - `animation`: skeletal actors only: `asset` (`/Game/...` AnimSequence), `start`, `end`.
 
 **fade[]** - sequence fade track keys: `time`/`frame`, `value` (1 = black, 0 = clear).
@@ -156,34 +179,40 @@ cannot combine `actors` with `spawnables`).
 | `shots`, `fade`, `audio`, `subsequences` | yes | yes |
 | `playback`, `player` | yes, after every track exists | yes, after the timeline is closed again |
 
-Validation without `--execute` lists the `background_unsupported` items as warnings so the
-plan can be changed, or the UI workflow requested from the user, before the editor is touched.
-`--unthrottle` (background only) turns the editor's background CPU throttle off for the build
-and back on afterwards; the preference is global and written to disk at once, so use it with
-the user's consent ([call cost](sequencer-mcp-toolsets.md#call-cost)). `--no-batch` writes keys one call at
-a time.
+Validation without `--execute` lists the `background_unsupported` items as
+warnings so the plan can be changed, or the UI workflow requested from the user,
+before the editor is touched. `--unthrottle` (background only) turns the
+editor's background CPU throttle off for the build and back on afterwards; the
+preference is global and written to disk at once, so use it with the user's
+consent ([call cost](sequencer-mcp-toolsets.md#call-cost)). `--no-batch` writes
+keys one call at a time.
 
 ## Output
 
-`--out <dir>` writes `apply-report.json`: `mode`, binding GUIDs per camera and actor, resolved
-keys (rotation and focus filled in), per camera its `tag`, `template` and read-back `lens` in a
-background build, per spawnable its `tag`, `template`, read-back `mesh`, keys and animation
-section, `audio` sections, camera-cut sections and whether each is bound, `subsequences` (with
-`offset_frames`, `offset_ticks` and `loop` where set), fade channel, `playback` (each setting's value,
-whether it changed and which argument produced it; how many sections got the completion mode), `player`
-(its Blueprint, sequence and read-back settings), `keys` (count and scripts), `throttle`
-(before/changed/restored), `seconds` and the number of MCP calls. `sequence_sample.py --apply-report` checks the built sequence against those resolved
-keys with UI opt-in. Focus checks require Manual focus mode, not merely a stored
-ManualFocusDistance value. Empty checks are collected data, not success. Fade values,
-animation/event execution and game camera/input restoration need the
-[runtime cases](runtime-acceptance.md).
+`--out <dir>` writes `apply-report.json`: `mode`, binding GUIDs per camera and
+actor, resolved keys (rotation and focus filled in), per camera its `tag`,
+`template` and read-back `lens` in a background build, per spawnable its `tag`,
+`template`, read-back `mesh`, keys and animation section, `audio` sections,
+camera-cut sections and whether each is bound, `subsequences` (with
+`offset_frames`, `offset_ticks` and `loop` where set), fade channel, `playback`
+(each setting's value, whether it changed and which argument produced it; how
+many sections got the completion mode), `player` (its Blueprint, sequence and
+read-back settings), `keys` (count and scripts), `throttle`
+(before/changed/restored), `seconds` and the number of MCP calls.
+`sequence_sample.py --apply-report` checks the built sequence against those
+resolved keys with UI opt-in. Focus checks require Manual focus mode, not merely
+a stored ManualFocusDistance value. Empty checks are collected data, not
+success. Fade values, animation/event execution and game camera/input
+restoration need the [runtime cases](runtime-acceptance.md).
 
 ## Not in the plan (use MCP tools directly)
 
-Event tracks (an event track and its sections can be created, but neither their key times nor
-the director-Blueprint function they call can be written over MCP: see
-[playback control](playback-control.md#events)), Control Rig animation (`SequencerControlRigTools`),
-FBX import (`SequencerImportExportTools`), conditions, markers and extra folders. See
+Event tracks (an event track and its sections can be created, but neither their
+key times nor the director-Blueprint function they call can be written over MCP:
+see [playback control](playback-control.md#events)), Control Rig animation
+(`SequencerControlRigTools`), FBX import (`SequencerImportExportTools`),
+conditions, markers and extra folders. See
 [tools the helpers do not call](sequencer-mcp-toolsets.md#tools-worth-knowing-that-the-helpers-do-not-call).
-Inspect the result the same way. The player's Blueprint logic (a trigger, `OnFinished`) is built
-with `unreal-engine-mcp`'s `blueprint_build.py` ([recipe](playback-control.md#starting-and-stopping-it-from-blueprint)).
+Inspect the result the same way. The player's Blueprint logic (a trigger,
+`OnFinished`) is built with `unreal-engine-mcp`'s `blueprint_build.py`
+([recipe](playback-control.md#starting-and-stopping-it-from-blueprint)).

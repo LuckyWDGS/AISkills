@@ -7,6 +7,16 @@
 检索词：UMG、MVVM、FieldNotify、GeneratedClass、GAS、ASC、GameplayCue、
 DataRegistry、instanced、PhysicsAsset、PCG、中文节点、Dataflow、Automation。
 
+## 目录
+
+- [接入插件与后台操作](#接入插件与后台操作)
+- [UMG 与 MVVM：结构、类与运行实例](#umg-与-mvvm结构类与运行实例)
+- [Gameplay Tags 与 GAS：字典、定义与实际 ASC](#gameplay-tags-与-gas字典定义与实际-asc)
+- [DataTable 与 DataRegistry：创建、注册、缓存](#datatable-与-dataregistry创建注册缓存)
+- [PhysicsAsset：隔离共享模型改动](#physicsasset隔离共享模型改动)
+- [PCG 与 Dataflow：图编辑、执行与输出分开](#pcg-与-dataflow图编辑执行与输出分开)
+- [Automation：只运行经过审阅的目标案例](#automation只运行经过审阅的目标案例)
+
 ## 接入插件与后台操作
 
 - 先查 live inventory，再核对安装目录内 `.uplugin`、模块类型与依赖。
@@ -54,48 +64,57 @@ python scripts/umg_build.py describe /Game/UI/WBP_X --project <Project>         
 python scripts/umg_build.py <session>/menu.json --write --project <Project> --out <session>/umg
 ```
 
-- 规格：`widget_blueprint` 加 `root`（新建一棵树；蓝图不存在时用 `parent_class` 创建，默认
-  UserWidget），或 `under` + `children`（向已有面板追加）。已有控件的蓝图不会被重建，重名即拒绝。
-- 每个控件：`name`（标识符，会成为蓝图变量名）、`class`（`TextBlock`、完整类路径，或另一个
-  Widget Blueprint 的资产路径）、`props`、`slot`、`variable`、`events`、`children`。
+- 规格：`widget_blueprint` 加 `root`（新建一棵树；蓝图不存在时用 `parent_class`
+  创建，默认 UserWidget），或 `under` + `children`（向已有面板追加）。已有控件的
+  蓝图不会被重建，重名即拒绝。
+- 每个控件：`name`（标识符，会成为蓝图变量名）、`class`（`TextBlock`、完整类路
+  径，或另一个 Widget Blueprint 的资产路径）、`props`、`slot`、`variable`、
+  `events`、`children`。
 - 写入前先解析全部控件类，并核对带子项的控件是面板；这两类错误不会留下任何资产。
 - 顺序：AddWidget（始终显式给父面板）→ 控件属性 → 插槽属性 → 变量标记 → 编译 →
-  BindToEventProperty → 编译 → 回读（存在、类、父级、同级顺序、变量标记、每个写入的属性）。
+  BindToEventProperty → 编译 → 回读（存在、类、父级、同级顺序、变量标记、每个写
+  入的属性）。
 - 不保存，除非给 `--save`，且只在回读无差异后保存这一个包。中途失败会保留已创建的控件：
   报告里 `partial_widgets_possible` 为真时，先删掉残留再重试。
-- `--preview` 打开该资产的设计器并截取其窗口（`preview.png`；装有 Pillow 时另存裁到设计器画布的
-  `preview-designer.png`），截完关闭自己打开的窗口。它走 `OpenEditorForAsset` 和
-  SlateInspectorToolset，是可见的界面操作：只在用户同意时使用，不作为失败后的替代路线。
-- `--unthrottle` 在构建期间关闭后台 CPU 节流并恢复（`ue_mcp/throttle.py`，带崩溃恢复标记）。
-  这是用户的全局编辑器偏好，只在用户要求时使用。11 个控件加 4 个事件：23.1 秒对 2.5 秒。
+- `--preview` 打开该资产的设计器并截取其窗口（`preview.png`；装有 Pillow 时另存
+  裁到设计器画布的 `preview-designer.png`），截完关闭自己打开的窗口。它走
+  `OpenEditorForAsset` 和 SlateInspectorToolset，是可见的界面操作：只在用户同意
+  时使用，不作为失败后的替代路线。
+- `--unthrottle` 在构建期间关闭后台 CPU 节流并恢复（`ue_mcp/throttle.py`，带崩溃
+  恢复标记）。这是用户的全局编辑器偏好，只在用户要求时使用。11 个控件加 4 个事
+  件：23.1 秒对 2.5 秒。
 - `events` 只生成事件入口节点。后面的业务逻辑用 `scripts/blueprint_build.py` 接在
   `K2Node_ComponentBoundEvent_<N>` 上；报告会写明这一点，不要描述成“按钮逻辑已实现”。
 
 ### 实测行为（UE 5.8.4，2026-11-26，一次性工程）
 
-- **`ObjectTools.set_properties` 的 `values` 是 JSON 字符串。** 传对象不会报错，返回 `false`
-  且什么都不改。结构体可以只写一部分（`{"font": {"size": 48}}` 保留字体对象和字形）。
-- 属性名首字母大小写均可（`text` / `Text`），回读的键与请求的键一致。未知属性名或非法枚举值
-  会报错并列出属性名，但**同一次调用里合法的属性已经写入**：失败的调用不等于没有写入。
-- `AddWidget` 不给父面板时，只在空树上成功（成为根）；树非空时报“控件不能拥有子项”，
-  并不会如注释所说加到根下。始终显式传 `parentWidget`。Button 这类单子项容器放第二个子项时
-  报“控件无法接受额外的子项”。
-- **`MoveWidget` 会换一个新插槽，原插槽的 Padding、对齐等全部回到默认值。** 控件自身属性保留。
-  先定位置，再写插槽属性；移动之后重写插槽。`WrapWidgets` 的包裹面板接手原插槽位置，被包裹的
-  控件得到包裹面板的新插槽。
-- Button、Image、ProgressBar 和嵌入的用户控件默认 `bIsVariable=true`；TextBlock、CanvasPanel、
-  VerticalBox 默认为 false（其他类以 AddWidget 的返回值为准）。`BindToEventProperty` 要求控件是
-  变量，重复绑定同一事件会报错。
-- `GetWidgets` 对嵌入的用户控件返回蓝图资产路径（`/Game/UI/WBP_Item.WBP_Item`），而类工具用
-  生成类（`..._C`）。比较类时去掉 `_C` 后缀。
+- **`ObjectTools.set_properties` 的 `values` 是 JSON 字符串。** 传对象不会报错，
+  返回 `false` 且什么都不改。结构体可以只写一部分（`{"font": {"size": 48}}` 保留
+  字体对象和字形）。
+- 属性名首字母大小写均可（`text` / `Text`），回读的键与请求的键一致。未知属性名
+  或非法枚举值会报错并列出属性名，但**同一次调用里合法的属性已经写入**：失败的调
+  用不等于没有写入。
+- `AddWidget` 不给父面板时，只在空树上成功（成为根）；树非空时报“控件不能拥有子
+  项”，并不会如注释所说加到根下。始终显式传 `parentWidget`。Button 这类单子项容
+  器放第二个子项时报“控件无法接受额外的子项”。
+- **`MoveWidget` 会换一个新插槽，原插槽的 Padding、对齐等全部回到默认值。** 控件
+  自身属性保留。先定位置，再写插槽属性；移动之后重写插槽。`WrapWidgets` 的包裹面
+  板接手原插槽位置，被包裹的控件得到包裹面板的新插槽。
+- Button、Image、ProgressBar 和嵌入的用户控件默认
+  `bIsVariable=true`；TextBlock、CanvasPanel、 VerticalBox 默认为 false（其他类
+  以 AddWidget 的返回值为准）。`BindToEventProperty` 要求控件是变量，重复绑定同
+  一事件会报错。
+- `GetWidgets` 对嵌入的用户控件返回蓝图资产路径
+  （`/Game/UI/WBP_Item.WBP_Item`），而类工具用生成类（`..._C`）。比较类时去掉
+  `_C` 后缀。
 - `GetWidgets`、`GetWidgetDescription`、`GetNamedSlots` 以及 BlueprintTools 的
   `get_graph` / `find_nodes` 不会把已保存的 Widget Blueprint 弄脏（保存后逐项核对过）。
   `GetWidgetDescription` 只列出与默认值不同的属性，适合做差异阅读。
 - 图片与颜色：Image 的 `brush.resourceObject` 接受 `{"refPath": "/Game/.../T_X.T_X"}`，
   `brush.imageSize`、`brush.tintColor` 可局部写入。颜色是线性值，设计器显示的是 sRGB。
-- `EditorAppToolset.CaptureAssetImage` 不支持 Widget Blueprint。看得见的结果只有两条路线：
-  上面的设计器截图，或运行时验收。设计器截图能发现结构回读发现不了的问题，例如
-  自动尺寸容器里 `Fill` 的进度条宽度为零。
+- `EditorAppToolset.CaptureAssetImage` 不支持 Widget Blueprint。看得见的结果只有
+  两条路线：上面的设计器截图，或运行时验收。设计器截图能发现结构回读发现不了的问
+  题，例如自动尺寸容器里 `Fill` 的进度条宽度为零。
 - 中文文本、中文编辑器下均正常；工具返回的错误信息是本地化的中文，不要按英文匹配。
 - 每次调用约 0.33 秒（后台节流开启时）；一个控件约 3～5 次调用。
 
@@ -104,21 +123,26 @@ NamedSlot 写入、UIComponent、CommonUI。运行时表现只覆盖了下一节
 
 ### 世界空间控件实测（UE 5.8.4，2026-11-29 与 11-30，一次性工程）
 
-场景是挂在 Actor 上的 WidgetComponent（世界空间、双面、半透明），在 PIE 里截图核对。跟随视线的
-界面按 [UI.VR.HUD](runtime-acceptance.md#uivrhud--跟随视线的面板延迟跟随--头部锁定)验收。
+场景是挂在 Actor 上的 WidgetComponent（世界空间、双面、半透明），在 PIE 里截图核
+对。跟随视线的界面按
+[UI.VR.HUD](runtime-acceptance.md#uivrhud--跟随视线的面板延迟跟随--头部锁定)验
+收。
 
-- **圆角框（`drawAs: RoundedBox`）的轮廓线不吃颜色和透明度。** 控件自身或父级的 `SetRenderOpacity`、
-  Image 的 `SetColorandOpacity` 都改不了轮廓线：受伤边框淡出到 0 后仍是满红，准星圆环也不变色。
-  填充色（`tintColor`）则正常跟随。所以要淡入淡出或变色的形状用实心填充来画，例如 Overlay 加 4 条
-  实心边组成边框，或者用半透明实心圆代替圆环。
+- **圆角框（`drawAs: RoundedBox`）的轮廓线不吃颜色和透明度。** 控件自身或父级的
+  `SetRenderOpacity`、 Image 的 `SetColorandOpacity` 都改不了轮廓线：受伤边框淡
+  出到 0 后仍是满红，准星圆环也不变色。填充色（`tintColor`）则正常跟随。所以要淡
+  入淡出或变色的形状用实心填充来画，例如 Overlay 加 4 条实心边组成边框，或者用半
+  透明实心圆代替圆环。
 - 没有贴图的 `drawAs: Border`（9 宫格只画四边）在 PIE 里什么都不显示。
-- 父 Border 的 RenderOpacity 会乘到每个子控件上，但子控件各自绘制。两个半透明子控件重叠的地方会
-  叠深：四条边在角上重叠时会出现深色圆点，竖边上下各让开一个边宽就没有了。
+- 父 Border 的 RenderOpacity 会乘到每个子控件上，但子控件各自绘制。两个半透明子
+  控件重叠的地方会叠深：四条边在角上重叠时会出现深色圆点，竖边上下各让开一个边宽
+  就没有了。
 - `roundingType: HalfHeightRadius` 按控件高度的一半取半径，用在竖条上会变成梭形。竖条用
   `FixedRadius` 加 `cornerRadii`。
-- **Construct 时机晚。** WidgetComponent 里控件的 Construct 要等第一次绘制才触发，晚于所属 Actor
-  的 BeginPlay。在 Construct 里做初始隐藏，会把 BeginPlay 之后马上显示的内容又藏起来。初始状态放在
-  `添加事件|用户界面|事件OnInitialized`，它在创建控件时运行一次。
+- **Construct 时机晚。** WidgetComponent 里控件的 Construct 要等第一次绘制才触
+  发，晚于所属 Actor 的 BeginPlay。在 Construct 里做初始隐藏，会把 BeginPlay 之
+  后马上显示的内容又藏起来。初始状态放在 `添加事件|用户界面|事件OnInitialized`，
+  它在创建控件时运行一次。
 - **WidgetComponent 模板属性。** 用 ObjectTools 写 SCS 模板
   `<资产>.<资产>_C:<组件名>_GEN_VARIABLE`，以下属性全部回读一致：
   - `widgetClass`、`drawSize`、`space: World`、`pivot`；
@@ -133,25 +157,29 @@ NamedSlot 写入、UIComponent、CommonUI。运行时表现只覆盖了下一节
   3. `CompileWidgetBlueprint`；
   4. 用 `mismatches` 回读比较。
 
-  往已有面板里加子控件，用 `under` + `children`（这次往两个 Border 里各加了一个 Overlay 和 4 个 Image）。
-- **运行时状态读不到。** PIE 中 `ObjectTools.get_properties` 能找到 WidgetComponent，但读不了它的
-  `widget` 属性，所以看不到运行中的控件实例。运行时状态靠控件自己的调试日志。
-- **视口截图不含控件。** 世界空间控件只在 PIE 里渲染，`CaptureViewport` 截的是编辑器世界，画面里
-  没有控件。截图办法见[共享约定](shared-conventions.md#evidence-and-logs)。
-- **跟随摄像机的 Actor 放在 `TG_PostUpdateWork`。** 摄像机在各 Tick 组之后、这个 Tick 组之前更新。
-  用连续转头测试（每帧先量再转 3°，测量排在 HUD 之后）对比：
+  往已有面板里加子控件，用 `under` + `children`（这次往两个 Border 里各加了一个
+  Overlay 和 4 个 Image）。
+- **运行时状态读不到。** PIE 中 `ObjectTools.get_properties` 能找到
+  WidgetComponent，但读不了它的 `widget` 属性，所以看不到运行中的控件实例。运行
+  时状态靠控件自己的调试日志。
+- **视口截图不含控件。** 世界空间控件只在 PIE 里渲染，`CaptureViewport` 截的是编
+  辑器世界，画面里没有控件。截图办法见
+  [共享约定](shared-conventions.md#evidence-and-logs)。
+- **跟随摄像机的 Actor 放在 `TG_PostUpdateWork`。** 摄像机在各 Tick 组之后、这个
+  Tick 组之前更新。用连续转头测试（每帧先量再转 3°，测量排在 HUD 之后）对比：
   - HUD 在默认的 `TG_PrePhysics`：头部锁定面板的最大夹角正好 3.0°，也就是落后一帧；
   - HUD 在 `TG_PostUpdateWork`：0.0°。
 
   只在静止时采样量不出这个差别。
-- **初始对齐放在第一次 Tick，不要用延时。** 约 3 帧/秒时，`Delay 0.2` 到点的那一帧摄像机数据还是
-  旧的，面板初始偏了 4.3°。
-- **文字大小按 dmm 核对。** 字高（毫米）÷ 距离（米）= dmm，VR 正文常用的下限约 20。Slate 字号
-  按 96 DPI 渲染，换算是：字号 × 96/72 × 组件缩放（厘米/像素）× 10 ÷ 距离（米）。例如 34 号字、
-  缩放 0.11、距离 2 米是 24.9 dmm；26 号字、缩放 0.09、距离 2 米只有 15.6 dmm，偏小。
-- **高度随内容的面板：** Canvas 里的 Border 用贴底拉伸的锚点（最小 `(0,1)`、最大 `(1,1)`，对齐
-  `(0,1)`）加 `bAutoSize`，组件的 `drawSize` 留出最大高度。一到三行字幕都完整显示，面板从底边向上长。
-  固定高度的面板超过两行会被裁掉。
+- **初始对齐放在第一次 Tick，不要用延时。** 约 3 帧/秒时，`Delay 0.2` 到点的那一
+  帧摄像机数据还是旧的，面板初始偏了 4.3°。
+- **文字大小按 dmm 核对。** 字高（毫米）÷ 距离（米）= dmm，VR 正文常用的下限约
+  20。Slate 字号按 96 DPI 渲染，换算是：字号 × 96/72 × 组件缩放（厘米/像素）× 10
+  ÷ 距离（米）。例如 34 号字、缩放 0.11、距离 2 米是 24.9 dmm；26 号字、缩放
+  0.09、距离 2 米只有 15.6 dmm，偏小。
+- **高度随内容的面板：** Canvas 里的 Border 用贴底拉伸的锚点（最小 `(0,1)`、最大
+  `(1,1)`，对齐 `(0,1)`）加 `bAutoSize`，组件的 `drawSize` 留出最大高度。一到三
+  行字幕都完整显示，面板从底边向上长。固定高度的面板超过两行会被裁掉。
 
 ### 已确认的陷阱
 
@@ -161,17 +189,18 @@ NamedSlot 写入、UIComponent、CommonUI。运行时表现只覆盖了下一节
 - ObjectTools 对 Blueprint 的属性操作通常解析到 CDO；UserWidget 默认实例属性
   不是 Widget Blueprint 的描述字段。运行时 Widget、WidgetTree 模板和 CDO
   也是不同对象，分别记录其完整路径。
-- ListWidgetViewModels / ListWidgetViewBindings 可能 RequestView 并创建扩展。
-  仅审计任意用户 Widget 时遵循[查询副作用规则](official-capability-map.md#mvvm-查询的副作用)。
+- ListWidgetViewModels / ListWidgetViewBindings 可能 RequestView 并创建扩展。仅
+  审计任意用户 Widget 时遵循
+  [查询副作用规则](official-capability-map.md#mvvm-查询的副作用)。
 - 实测 BlueprintTools 没有注释框创建接口。只对注释这一缺口用公共
-  BlueprintGraphEditor.add_comment_to_nodes，经后台 Epic Remote Execution；
-  回读中文文字/成员，并比较原有 K2 节点、位置、引脚、值和连接，随后回到 MCP 保存。
-  `node_details` 是 Unreal Text，写 JSON 报告时转为 `str`。
-  重载后 native 成员缓存可能为空；`blueprint_lint.py` 会只读导出框的可序列化坐标，
-  结合 UE 节点尺寸验证完整包含，并核对 MCP 快照的节点集合和位置。
-  这是模型几何验证，不是 Slate 像素测量，也不会填充原生缓存。
-  读取失败、捕获状态变化或入口仅部分相交，仍报告“成员未验证”；
-  明确在框外则报告缺少覆盖。细节见[注释读取](blueprint-programming-mcp.md#chinese-module-annotations)。
+  BlueprintGraphEditor.add_comment_to_nodes，经后台 Epic Remote Execution；回读
+  中文文字/成员，并比较原有 K2 节点、位置、引脚、值和连接，随后回到 MCP 保存。
+  `node_details` 是 Unreal Text，写 JSON 报告时转为 `str`。重载后 native 成员缓
+  存可能为空；`blueprint_lint.py` 会只读导出框的可序列化坐标，结合 UE 节点尺寸验
+  证完整包含，并核对 MCP 快照的节点集合和位置。这是模型几何验证，不是 Slate 像素
+  测量，也不会填充原生缓存。读取失败、捕获状态变化或入口仅部分相交，仍报告“成员
+  未验证”；明确在框外则报告缺少覆盖。细节见
+  [注释读取](blueprint-programming-mcp.md#chinese-module-annotations)。
 
 结构回读和编译不证明实时绑定更新、点击、焦点或布局通过。
 按 [UI.MVVM.Binding](runtime-acceptance.md#uimvvmbinding--实例数据与界面更新)验收。
@@ -192,7 +221,9 @@ NamedSlot 写入、UIComponent、CommonUI。运行时表现只覆盖了下一节
   遇到未配置 GameplayCueNotifyPaths 而扫描整个 `/Game` 的提示，记录原因。
   只有项目实际使用 GAS/Cue 且在任务范围内，才配置正确目录；不为消除测试警告改全局配置。
 - GA/GE 公开属性和蓝图逻辑仍用现有 Blueprint/Object 工具；检查工具不等于完整
-  GA/GE 编辑器。按 [GAS.ASC.Lifecycle](runtime-acceptance.md#gasasclifecycle--能力效果与属性)验收实际玩法。
+  GA/GE 编辑器。按
+  [GAS.ASC.Lifecycle](runtime-acceptance.md#gasasclifecycle--能力效果与属性)验收
+  实际玩法。
 
 ### GameplayCue 扫描目录与旧会话缓存
 
@@ -266,8 +297,10 @@ UE 5.8.4 实测的官方 JSON 是类的 **refPath**，例如：
   预缓存/获取与实际 ID；不能推断条目被删除。ListRuntimeSources 可能展开 MetaSource，
   不一定与编辑器 dataSources 一一对应。
 
-按 [DATA.Registry.Cache](runtime-acceptance.md#dataregistrycache--来源与缓存条目)记录来源、
-值和清理；独立表使用 GameplayTagTableRow 也不需要把它加入全局标签导入源。
+按
+[DATA.Registry.Cache](runtime-acceptance.md#dataregistrycache--来源与缓存条目)记
+录来源、值和清理；独立表使用 GameplayTagTableRow 也不需要把它加入全局标签导入
+源。
 
 ## PhysicsAsset：隔离共享模型改动
 
@@ -275,8 +308,10 @@ UE 5.8.4 实测的官方 JSON 是类的 **refPath**，例如：
   创建前查重；需要独立样例就先复制网格/资产，不让验证改写共享资源。
 - 设置 bAssignToMesh=false 可避免把新 PhysicsAsset 分配到原网格；操作前后仍核对
   原网格的绑定和 dirty 状态。新 Body/Shape 取唯一名称，并回读骨骼、尺寸和质量缩放。
-- 约束、碰撞模式和 Body 资产参数正常，不证明 Chaos 运行稳定，也不是物理投掷的验收。
-  正式改动按 [PHYS.Body.Runtime](runtime-acceptance.md#physbodyruntime--刚体与约束)检查实际 SkeletalMeshComponent。
+- 约束、碰撞模式和 Body 资产参数正常，不证明 Chaos 运行稳定，也不是物理投掷的验
+  收。正式改动按
+  [PHYS.Body.Runtime](runtime-acceptance.md#physbodyruntime--刚体与约束)检查实际
+  SkeletalMeshComponent。
 
 ## PCG 与 Dataflow：图编辑、执行与输出分开
 

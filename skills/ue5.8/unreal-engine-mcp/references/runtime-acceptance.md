@@ -1,10 +1,26 @@
 # UE runtime acceptance
 
-Select cases matching the changed feature; these are procedures, not recorded
-UE test results. Follow the [shared result record and session ownership rules](shared-conventions.md#runtime-result-record).
+Select cases matching the changed feature; these are procedures, not recorded UE
+test results. Follow the
+[shared result record and session ownership rules](shared-conventions.md#runtime-result-record).
 Use official MCP state/log reads and supported background runtime controls.
 Discover the actual runtime objects and tool schemas; do not read CDO values as
 live state or invent debugger APIs. A user's existing PIE session is preserved.
+
+## Contents
+
+- [BP.Jump.Double — two jumps and landing reset](#bpjumpdouble--two-jumps-and-landing-reset)
+- [BP.Surface.Contact — contact VFX, blink and delayed reset](#bpsurfacecontact--contact-vfx-blink-and-delayed-reset)
+- [BP.Throw.Physics — hold, release, fuse and destruction](#bpthrowphysics--hold-release-fuse-and-destruction)
+- [BP.Lifecycle.Async — timers, delegates and EndPlay](#bplifecycleasync--timers-delegates-and-endplay)
+- [ABP.StateMachine — transitions, montage interruption and data ownership](#abpstatemachine--transitions-montage-interruption-and-data-ownership)
+- [UI.MVVM.Binding — 实例数据与界面更新](#uimvvmbinding--实例数据与界面更新)
+- [GAS.ASC.Lifecycle — 能力、效果与属性](#gasasclifecycle--能力效果与属性)
+- [DATA.Registry.Cache — 来源与缓存条目](#dataregistrycache--来源与缓存条目)
+- [PCG.Graph.Output — 执行、数量与属性](#pcggraphoutput--执行数量与属性)
+- [PHYS.Body.Runtime — 刚体与约束](#physbodyruntime--刚体与约束)
+- [Dataflow.Evaluation — 数值求值与失效更新](#dataflowevaluation--数值求值与失效更新)
+- [Automation.Scope — 案例与现场清理](#automationscope--案例与现场清理)
 
 ## BP.Jump.Double — two jumps and landing reset
 
@@ -103,11 +119,13 @@ live state or invent debugger APIs. A user's existing PIE session is preserved.
 
 ## UI.VR.HUD — 跟随视线的面板（延迟跟随 / 头部锁定）
 
-- **测量要独立。** 用测试 Actor 读 PlayerCameraManager 的位置和朝向，自己算面板相对视线的夹角
-  `acos(dot(normalize(面板 - 摄像机), 摄像机前向))` 和距离，不读 HUD 自己的内部变量。每条快照都
-  记下帧间隔（`工具集|时间|GetWorldDeltaSeconds`）。
-- **测试 Actor 的时机。** 测试 Actor 放在 `TG_PostUpdateWork`，并用 `AddTickPrerequisiteActor` 排在
-  被测 HUD 之后。这样量到的是本帧摄像机更新之后、HUD 摆好之后的状态。
+- **测量要独立。** 用测试 Actor 读 PlayerCameraManager 的位置和朝向，自己算面板
+  相对视线的夹角 `acos(dot(normalize(面板 - 摄像机), 摄像机前向))` 和距离，不读
+  HUD 自己的内部变量。每条快照都记下帧间隔
+  （`工具集|时间|GetWorldDeltaSeconds`）。
+- **测试 Actor 的时机。** 测试 Actor 放在 `TG_PostUpdateWork`，并用
+  `AddTickPrerequisiteActor` 排在被测 HUD 之后。这样量到的是本帧摄像机更新之后、
+  HUD 摆好之后的状态。
 - **触发方式。** 用 `SetControlRotation` 转头、`AddActorWorldOffset` 移动 Pawn，依次做：
   1. 大于阈值的转动（例如 90°），转后 0.1 秒和 2 秒各采样一次；
   2. 小于阈值的转动（例如 12°），转后 1 秒采样；
@@ -117,18 +135,20 @@ live state or invent debugger APIs. A user's existing PIE session is preserved.
 - **期望结果。**
   - 头部锁定：夹角始终约 0°，距离恒定；连续转头时最大夹角也约 0°。
   - 延迟跟随：大转动后先落在后面、处于回正状态，随后回到停止阈值以内并停下；小转动不跟。
-  - 位置留有松弛时：小幅移动后面板留在原处（距离按移动量变化），大幅移动后滞后不超过松弛长度。
+  - 位置留有松弛时：小幅移动后面板留在原处（距离按移动量变化），大幅移动后滞后不
+    超过松弛长度。
 - **注意。**
-  - **只在静止时采样测不出滞后。** HUD 和测量读的是同一份摄像机缓存，静止时夹角永远是 0。
-    必须做第 4 步的连续转头。
-  - **Tick 组决定有没有一帧滞后。** 摄像机在各 Tick 组之后、`TG_PostUpdateWork` 之前更新。HUD 留在
-    默认 Tick 组时读到的是上一帧的摄像机，要放到 `TG_PostUpdateWork`
+  - **只在静止时采样测不出滞后。** HUD 和测量读的是同一份摄像机缓存，静止时夹角
+    永远是 0。必须做第 4 步的连续转头。
+  - **Tick 组决定有没有一帧滞后。** 摄像机在各 Tick 组之后、`TG_PostUpdateWork`
+    之前更新。HUD 留在默认 Tick 组时读到的是上一帧的摄像机，要放到
+    `TG_PostUpdateWork`
     （[实测数值](official-domain-workflows.md#世界空间控件实测ue-5842026-11-29-与-11-30一次性工程)）。
     头显里还有渲染线程的姿态更新，这一条没在头显上验证过。
   - **初始对齐不要靠延时。** 低帧率下延时到点的那一帧，摄像机数据可能还是旧的。放在
     `TG_PostUpdateWork` 里的第一次 Tick 做。
-  - 后台限帧时帧间隔约 0.33 秒，按 `dt·速度` 线性插值会一帧吸到位、看不出延迟；平滑系数用
-    `1 - exp(-dt·速度)`。
+  - 后台限帧时帧间隔约 0.33 秒，按 `dt·速度` 线性插值会一帧吸到位、看不出延迟；
+    平滑系数用 `1 - exp(-dt·速度)`。
   - 截图只用来回答“界面在视野里的位置和样子”。转向和计时的结论以日志与测量数值为准。
 
 ## GAS.ASC.Lifecycle — 能力、效果与属性

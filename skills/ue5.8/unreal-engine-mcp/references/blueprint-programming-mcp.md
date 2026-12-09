@@ -9,6 +9,14 @@ For implementation/refactoring, use [developer workflow](developer-workflow.md)
 for scoped edits, uncertain-write readback and acceptance. For code lookup or a
 failure, use [debugging and source navigation](debugging-and-source-navigation.md).
 
+## Contents
+
+- [Discover before implementing](#discover-before-implementing)
+- [Graph edits](#graph-edits)
+- [Animation and AI features](#animation-and-ai-features)
+- [Programmer checks for a scoped gameplay feature](#programmer-checks-for-a-scoped-gameplay-feature)
+- [Extend with the appropriate official plugin](#extend-with-the-appropriate-official-plugin)
+
 ## Discover before implementing
 
 Enable Epic's `ModelContextProtocol` and `EditorToolset` plugins in the intended
@@ -39,11 +47,11 @@ does not establish breakpoint, stepping or executed-pin coverage.
 
 ## Authoring a new Blueprint
 
-The 2026-11-25 live run on UE 5.8.4 created a Blueprint and its interface with these
-BlueprintTools without opening an editor tab. Unless a row says "not run", its first tool
-returned without error and was read back (`list_variables`, `get_variable_category`,
-`list_graphs`, `get_connected_subgraph`), and the result compiled. Re-read each schema with
-`describe-tool` before the first call.
+The 2026-11-25 live run on UE 5.8.4 created a Blueprint and its interface with
+these BlueprintTools without opening an editor tab. Unless a row says "not run",
+its first tool returned without error and was read back (`list_variables`,
+`get_variable_category`, `list_graphs`, `get_connected_subgraph`), and the
+result compiled. Re-read each schema with `describe-tool` before the first call.
 
 | Step | Tool | Notes from the live run |
 |---|---|---|
@@ -59,24 +67,27 @@ returned without error and was read back (`list_variables`, `get_variable_catego
 | Nodes and wires | `create_node`, `connect_pins`, `set_pin_value`, `get_pin_value`, `add_node_pin`, `delete_node` | run live through `blueprint_build.py` (below); `get_pin_value`, `add_node_pin`, `delete_node` not run |
 | Compile | `compile_blueprint(blueprint, warnings_as_errors)` | then read `LogBlueprint` through `LogsToolset.GetLogEntries` |
 
-Order that avoids rework: asset, variables with their categories, functions and parameters,
-events, then nodes and wires, then compile. A member variable's getter/setter `type_id` contains
-its category path and display name (`bDebugLog` in `过场触发|调试` is
-`变量|过场触发|调试|获取DebugLog` in a Chinese editor), so set categories before looking up
-those node types and look them up again after changing one.
+Order that avoids rework: asset, variables with their categories, functions and
+parameters, events, then nodes and wires, then compile. A member variable's
+getter/setter `type_id` contains its category path and display name (`bDebugLog`
+in `过场触发|调试` is `变量|过场触发|调试|获取DebugLog` in a Chinese editor), so
+set categories before looking up those node types and look them up again after
+changing one.
 
-In a localized editor node `type_id`s are localized: category segments are translated and many
-titles are not (`开发|PrintString`, `工具|流程控制|分支`). Search with `find_node_types` by an
-untranslated fragment (`PrintString`) or the localized title (`分支`), never by the English UI
-label (`Print String` and `Branch` return nothing useful), and use the returned string verbatim.
+In a localized editor node `type_id`s are localized: category segments are
+translated and many titles are not (`开发|PrintString`, `工具|流程控制|分支`).
+Search with `find_node_types` by an untranslated fragment (`PrintString`) or the
+localized title (`分支`), never by the English UI label (`Print String` and
+`Branch` return nothing useful), and use the returned string verbatim.
 
 ### Graph builder
 
-`scripts/blueprint_build.py` turns a JSON spec into one graph: it resolves node types, creates
-the nodes at the given positions, sets pin values, connects the wires, reads every wire back
-from both ends and compiles once. Live run on UE 5.8.4 in a Chinese editor: a function with a
-variable getter, a Branch and a PrintString (3 created nodes, 2 pin values, 4 wires) took 17
-calls, and `blueprint_lint.py --no-frames` passed on the result.
+`scripts/blueprint_build.py` turns a JSON spec into one graph: it resolves node
+types, creates the nodes at the given positions, sets pin values, connects the
+wires, reads every wire back from both ends and compiles once. Live run on UE
+5.8.4 in a Chinese editor: a function with a variable getter, a Branch and a
+PrintString (3 created nodes, 2 pin values, 4 wires) took 17 calls, and
+`blueprint_lint.py --no-frames` passed on the result.
 
 ```json
 {"blueprint": "/Game/Gameplay/BP_Feature", "graph": "DebugLog",
@@ -88,97 +99,127 @@ calls, and `blueprint_lint.py --no-frames` passed on the result.
            ["branch.then", "print.execute"], ["entry.Message", "print.InString"]]}
 ```
 
-- A node is `entry` (the graph's entry node), `event` (override or custom event, event graphs),
-  `node` (an existing node's object name), or a created `type` / `type_id`. `type` must equal
-  exactly one catalog entry's last segment; otherwise the tool stops and lists the candidates.
-  `blueprint_build.py find <asset> --graph <name> --filter <text>` lists type ids.
-- One type id can belong to several classes. In a Chinese UE 5.8.4 editor the catalog lists
-  `外观|SetColorandOpacity` three times (UserWidget, Image, TextBlock), and `create_node` without a
-  class silently takes the UserWidget one. Give such a node `"declaring_class": "/Script/UMG.Image"`
-  (or a Blueprint asset path for its generated class); `find` marks these ids `(xN ...)`. Without
-  it the build stops before the first write when the node has a target (`self`) pin; a class that
-  does not own the id fails in `create_node` ("does not exist"). Macros (`Utilities|Array|ForEachLoop`,
-  `ForLoop`, `WhileLoop`) and struct break/make nodes are listed twice as well but have no target
-  and no class to name: they are created and the report adds a note. ObjectTools cannot read a
-  node's owning function, so the report records the node's `self` pin type (`图像 对象引用`) and
-  the wires and compile check the rest. Measured 2026-11-26 in a disposable project: Image and
-  TextBlock nodes from the same id, 4/4 wires, one pin value, compile clean.
-- Every created node's type, every named `node` and the `entry` are resolved before the first
-  write, so a spec error leaves the graph untouched.
-- Node fields beyond the kind: `add_pins` (n × add_node_pin: Make Array `[1]`.., Select `Option 2`..,
-  Sequence `then_2`..), `pre_values` (set right after creation, before any wire: CreateWidget's `Class`
-  retypes ReturnValue; AddComponentbyClass likewise), and `pos` on an existing `node`/`entry`, which moves
-  it (a function's `K2Node_FunctionResult_0` sits at (120,0) after `add_function_graph`; move it to the
-  end of its lane). An extra return node is `|添加返回节点……` in a Chinese editor.
-- Bool members drop the `b` in node ids: `bOnlyUsable` is `变量|<分类>|获取OnlyUsable` with pin `bOnlyUsable`.
-  Search with the unprefixed name. Own function calls are `调用函数|<Function>`; another class's are
-  `类|<Class display name>|<Function>` with a `self` pin to wire.
-- Short words inside a function name are lowercased in its id: `PlaceAtYaw` is `调用函数|PlaceatYaw`,
-  `SnapToTarget` is `调用函数|SnaptoTarget` (`类|BPVRHUDLazyFollow|SnaptoTarget` from another class),
-  `UpdateFromAxis` is `UpdatefromAxis`. Match the catalog case-insensitively and use the id it returns.
-  A component variable's getter drops the underscore but keeps it in the pin: component `Widget_Compass` is
-  `变量|默认|获取WidgetCompass` with output pin `Widget_Compass`.
-- A function's inputs have getter nodes inside that function's own graph: `变量|获取<Param>`
-  (`变量|获取HasTarget` with pin `bHasTarget` for a bool `bHasTarget`). They do not exist in other
-  graphs, so look them up per graph. Use one next to each consumer and keep the entry node's own
-  pins for the first exec node only. The same goes for members (one getter per consumer), and a
-  value produced by an exec node should feed only the next node or two; past that, split the
-  function or read a member. Rebuilding eight Blueprints this way took `blueprint_lint.py` from 64
-  layout warnings (38 `long_data_wire`, 10 `wire_through_node`, 9 `wire_crossings`, 7
-  `getter_fanout`) to none, with 69 graphs and 690 nodes (2026-11-30).
-- Ids built by rule can be verified one call each with `get_node_type_pins(graph, type_id)`,
-  which also returns the pin names for an offline wire check; 343 ids took one pass. Fall back
-  to `find_node_types` only for an id that does not resolve. Do not probe `添加事件|…` ids this
-  way: it can leave the event node in the graph.
-- `find_node_types` can leave out a function another Blueprint gained in the same session. On UE 5.8.4,
-  `类|BPVRHUDHeadLocked|SetLowHealth` was missing from the TestDriver's catalog even after compiling both
-  Blueprints, while `get_node_type_pins` with that exact id returned its pins and a spec using it built and
-  compiled. When an expected cross-class id is absent, probe it with `get_node_type_pins` before redesigning.
-- Event outputs are not ordered for you: an Actor's Tick event has `then`, `DeltaSeconds` and
-  `OutputDelegate`. Name the pin (`tick.DeltaSeconds`); "the first non-exec output" picks OutputDelegate
-  and the wire fails. New Actor and Widget Blueprints start with unwired default events
-  (`K2Node_Event_<N>`: BeginPlay, ActorBeginOverlap, Tick / PreConstruct, Construct, Tick). A spec can
-  reuse one as a `node` only while it exists. A cleanup that deletes unwired defaults (for example after
-  a failed build was rolled back) removes the very events the retry names. Create them by id instead,
-  for example `添加事件|事件BeginPlay` and `添加事件|事件Tick` (live run 2026-11-29).
-- `Actor|GetActorOfClass` with `"pre_values": {"ActorClass": "/Game/.../BP_X.BP_X_C"}` types its
-  ReturnValue as that Blueprint. Its functions and variables (`类|BPX|...`) then wire straight to it
-  without a cast. `Pawn|GetControlRotation` and `Pawn|SetControlRotation` were built on the player
-  controller with `"declaring_class": "/Script/Engine.Controller"`.
-- An Actor's tick group is the class default `primaryActorTick.tickGroup` (`TG_PostUpdateWork`
-  and so on). `ObjectTools.set_properties` writes it on the Blueprint's default object and it
-  reads back. It is edit-defaults-only: an instance already placed in a level keeps its old
-  value, even after a compile, and the same call on the instance is refused ("could not be
-  set"). Remove and re-place the instances, or call `Actor|Tick|SetTickGroup` at BeginPlay.
-- Building a spec into a graph that already holds its nodes adds a second copy. The entry's exec output
-  moves to the new chain, and the old nodes stay behind unconnected; they compile without a warning. To
-  rebuild, delete every node except `K2Node_FunctionEntry_*` / `K2Node_FunctionResult_*` first. To change
-  a function's signature, `remove_function_graph(blueprint, graph_name)` and add it again.
-- Two loaded Blueprints with the same asset name (a copy in another folder) give every cross-class node
-  the same id (`类|WBPInventoryScreen|获取Bar_Health` ×2), and create_node without a class picks the other
-  copy: its `self` then refuses the wire. The builder stops on such shared targeted ids; give
+- A node is `entry` (the graph's entry node), `event` (override or custom event,
+  event graphs), `node` (an existing node's object name), or a created `type` /
+  `type_id`. `type` must equal exactly one catalog entry's last segment;
+  otherwise the tool stops and lists the candidates.
+  `blueprint_build.py find <asset> --graph <name> --filter <text>` lists type
+  ids.
+- One type id can belong to several classes. In a Chinese UE 5.8.4 editor the
+  catalog lists `外观|SetColorandOpacity` three times (UserWidget, Image,
+  TextBlock), and `create_node` without a class silently takes the UserWidget
+  one. Give such a node `"declaring_class": "/Script/UMG.Image"` (or a Blueprint
+  asset path for its generated class); `find` marks these ids `(xN ...)`.
+  Without it the build stops before the first write when the node has a target
+  (`self`) pin; a class that does not own the id fails in `create_node` ("does
+  not exist"). Macros (`Utilities|Array|ForEachLoop`, `ForLoop`, `WhileLoop`)
+  and struct break/make nodes are listed twice as well but have no target and no
+  class to name: they are created and the report adds a note. ObjectTools cannot
+  read a node's owning function, so the report records the node's `self` pin
+  type (`图像 对象引用`) and the wires and compile check the rest. Measured
+  2026-11-26 in a disposable project: Image and TextBlock nodes from the same
+  id, 4/4 wires, one pin value, compile clean.
+- Every created node's type, every named `node` and the `entry` are resolved
+  before the first write, so a spec error leaves the graph untouched.
+- Node fields beyond the kind: `add_pins` (n × add_node_pin: Make Array `[1]`..,
+  Select `Option 2`.., Sequence `then_2`..), `pre_values` (set right after
+  creation, before any wire: CreateWidget's `Class` retypes ReturnValue;
+  AddComponentbyClass likewise), and `pos` on an existing `node`/`entry`, which
+  moves it (a function's `K2Node_FunctionResult_0` sits at (120,0) after
+  `add_function_graph`; move it to the end of its lane). An extra return node is
+  `|添加返回节点……` in a Chinese editor.
+- Bool members drop the `b` in node ids: `bOnlyUsable` is
+  `变量|<分类>|获取OnlyUsable` with pin `bOnlyUsable`. Search with the
+  unprefixed name. Own function calls are `调用函数|<Function>`; another class's
+  are `类|<Class display name>|<Function>` with a `self` pin to wire.
+- Short words inside a function name are lowercased in its id: `PlaceAtYaw` is
+  `调用函数|PlaceatYaw`, `SnapToTarget` is `调用函数|SnaptoTarget`
+  (`类|BPVRHUDLazyFollow|SnaptoTarget` from another class), `UpdateFromAxis` is
+  `UpdatefromAxis`. Match the catalog case-insensitively and use the id it
+  returns. A component variable's getter drops the underscore but keeps it in
+  the pin: component `Widget_Compass` is `变量|默认|获取WidgetCompass` with
+  output pin `Widget_Compass`.
+- A function's inputs have getter nodes inside that function's own graph:
+  `变量|获取<Param>` (`变量|获取HasTarget` with pin `bHasTarget` for a bool
+  `bHasTarget`). They do not exist in other graphs, so look them up per graph.
+  Use one next to each consumer and keep the entry node's own pins for the first
+  exec node only. The same goes for members (one getter per consumer), and a
+  value produced by an exec node should feed only the next node or two; past
+  that, split the function or read a member. Rebuilding eight Blueprints this
+  way took `blueprint_lint.py` from 64 layout warnings (38 `long_data_wire`, 10
+  `wire_through_node`, 9 `wire_crossings`, 7 `getter_fanout`) to none, with 69
+  graphs and 690 nodes (2026-11-30).
+- Ids built by rule can be verified one call each with
+  `get_node_type_pins(graph, type_id)`, which also returns the pin names for an
+  offline wire check; 343 ids took one pass. Fall back to `find_node_types` only
+  for an id that does not resolve. Do not probe `添加事件|…` ids this way: it
+  can leave the event node in the graph.
+- `find_node_types` can leave out a function another Blueprint gained in the
+  same session. On UE 5.8.4, `类|BPVRHUDHeadLocked|SetLowHealth` was missing
+  from the TestDriver's catalog even after compiling both Blueprints, while
+  `get_node_type_pins` with that exact id returned its pins and a spec using it
+  built and compiled. When an expected cross-class id is absent, probe it with
+  `get_node_type_pins` before redesigning.
+- Event outputs are not ordered for you: an Actor's Tick event has `then`,
+  `DeltaSeconds` and `OutputDelegate`. Name the pin (`tick.DeltaSeconds`); "the
+  first non-exec output" picks OutputDelegate and the wire fails. New Actor and
+  Widget Blueprints start with unwired default events (`K2Node_Event_<N>`:
+  BeginPlay, ActorBeginOverlap, Tick / PreConstruct, Construct, Tick). A spec
+  can reuse one as a `node` only while it exists. A cleanup that deletes unwired
+  defaults (for example after a failed build was rolled back) removes the very
+  events the retry names. Create them by id instead, for example
+  `添加事件|事件BeginPlay` and `添加事件|事件Tick` (live run 2026-11-29).
+- `Actor|GetActorOfClass` with
+  `"pre_values": {"ActorClass": "/Game/.../BP_X.BP_X_C"}` types its ReturnValue
+  as that Blueprint. Its functions and variables (`类|BPX|...`) then wire
+  straight to it without a cast. `Pawn|GetControlRotation` and
+  `Pawn|SetControlRotation` were built on the player controller with
+  `"declaring_class": "/Script/Engine.Controller"`.
+- An Actor's tick group is the class default `primaryActorTick.tickGroup`
+  (`TG_PostUpdateWork` and so on). `ObjectTools.set_properties` writes it on the
+  Blueprint's default object and it reads back. It is edit-defaults-only: an
+  instance already placed in a level keeps its old value, even after a compile,
+  and the same call on the instance is refused ("could not be set"). Remove and
+  re-place the instances, or call `Actor|Tick|SetTickGroup` at BeginPlay.
+- Building a spec into a graph that already holds its nodes adds a second copy.
+  The entry's exec output moves to the new chain, and the old nodes stay behind
+  unconnected; they compile without a warning. To rebuild, delete every node
+  except `K2Node_FunctionEntry_*` / `K2Node_FunctionResult_*` first. To change a
+  function's signature, `remove_function_graph(blueprint, graph_name)` and add
+  it again.
+- Two loaded Blueprints with the same asset name (a copy in another folder) give
+  every cross-class node the same id (`类|WBPInventoryScreen|获取Bar_Health`
+  ×2), and create_node without a class picks the other copy: its `self` then
+  refuses the wire. The builder stops on such shared targeted ids; give
   `declaring_class` with the intended generated class.
-- `get_node_type_pins` on a dispatcher-event id (`Default|EventDispatcher<Name>`) leaves a real custom
-  event node (`<Name>_事件`) in the graph; delete it after catalog work.
-- Writes run nodes → wires → `event_function` → pin values. A wildcard pin (promotable operators
-  `工具|运算符|等于（==）` / `添加` / `小于（<）`, `工具|选择`, `工具|Array|创建数组`) refuses a literal
-  until a wire has typed it ("Could not set value"), so values follow the wires.
-- Binding a function to a dispatcher: a `事件分发器|创建事件` node with `"event_function": "<function>"`,
-  wired `handler.OutputDelegate → bind.Delegate` on the `默认|BindEventto<Dispatcher>` node. The function
-  must exist with the dispatcher's parameters; it can be set only after that wire, and the builder
-  reads it back with `get_create_event_function`. A no-parameter dispatcher can also take a custom
+- `get_node_type_pins` on a dispatcher-event id
+  (`Default|EventDispatcher<Name>`) leaves a real custom event node
+  (`<Name>_事件`) in the graph; delete it after catalog work.
+- Writes run nodes → wires → `event_function` → pin values. A wildcard pin
+  (promotable operators `工具|运算符|等于（==）` / `添加` / `小于（<）`,
+  `工具|选择`, `工具|Array|创建数组`) refuses a literal until a wire has typed
+  it ("Could not set value"), so values follow the wires.
+- Binding a function to a dispatcher: a `事件分发器|创建事件` node with
+  `"event_function": "<function>"`, wired
+  `handler.OutputDelegate → bind.Delegate` on the `默认|BindEventto<Dispatcher>`
+  node. The function must exist with the dispatcher's parameters; it can be set
+  only after that wire, and the builder reads it back with
+  `get_create_event_function`. A no-parameter dispatcher can also take a custom
   event (`event`) wired the same way.
-- Wires are `["<id>.<output pin>", "<id>.<input pin>"]` with the pins' internal names (`then`,
-  `execute`, `Condition`, `InString`), which stay English in a localized editor. A wrong pin
-  name stops the build and prints the node's real pin names.
-- Lay the nodes out in the spec: execution left to right on one row, data nodes below and to
-  the left of their consumer ([layout rules](blueprint-delivery-standards.md#4-readable-graph-layout)).
-- Nothing is saved, and nothing is rolled back: a failed write leaves the nodes already created.
-  Read `build-report.json`, remove partial nodes (`delete_node`) and fix the spec before retrying.
-  A batch script can roll back itself by listing `find_nodes(graph, title="")` before the build and
-  deleting every node that was not there.
-- It does not create comment frames (those need Python Remote Execution) or variables and
-  functions (use the tools in the table above first).
+- Wires are `["<id>.<output pin>", "<id>.<input pin>"]` with the pins' internal
+  names (`then`, `execute`, `Condition`, `InString`), which stay English in a
+  localized editor. A wrong pin name stops the build and prints the node's real
+  pin names.
+- Lay the nodes out in the spec: execution left to right on one row, data nodes
+  below and to the left of their consumer
+  ([layout rules](blueprint-delivery-standards.md#4-readable-graph-layout)).
+- Nothing is saved, and nothing is rolled back: a failed write leaves the nodes
+  already created. Read `build-report.json`, remove partial nodes
+  (`delete_node`) and fix the spec before retrying. A batch script can roll back
+  itself by listing `find_nodes(graph, title="")` before the build and deleting
+  every node that was not there.
+- It does not create comment frames (those need Python Remote Execution) or
+  variables and functions (use the tools in the table above first).
 
 ## Graph edits
 
@@ -240,9 +281,10 @@ future agents. Apply this to each new or modified module, including gameplay
 Blueprints, animation/state graphs, materials and Niagara as appropriate:
 
 - Wrap the module in a visible **Chinese comment frame**. Use a stable,
-  searchable title such as `【初始化】【调试打印】【BP.BeginPlay.PrintSequence】开始运行：每隔0.3秒打印`.
-  The Chinese labels and ID are textual search labels, not runtime Gameplay Tags.
-  Preserve an existing module ID when extending its implementation.
+  searchable title such as
+  `【初始化】【调试打印】【BP.BeginPlay.PrintSequence】开始运行：每隔0.3秒打印`.
+  The Chinese labels and ID are textual search labels, not runtime Gameplay
+  Tags. Preserve an existing module ID when extending its implementation.
 - Explain the module's purpose, entry, significant parameters and important
   timing/branch conditions in the frame or relevant node comments. Add short
   Chinese comments to non-obvious nodes rather than restating every wire.
@@ -250,14 +292,17 @@ Blueprints, animation/state graphs, materials and Niagara as appropriate:
   for the preceding branch, and document intentionally unused pins.
 - Give new functions/variables/components clear names and Chinese categories.
   Every authored function graph gets a Chinese function frame around its entry
-  (purpose, inputs, outputs, side effects, caller). Variable categories are written with
-  `BlueprintTools.set_variable_category` and read with `get_variable_category`.
-  Details-panel function descriptions, variable tooltips and function categories had no
-  verified stock write route in the audited 5.8.4 build; recheck live tools after upgrades.
-  Default to comment frames, supported categories and a handoff description table.
-  The bundled MCPBlueprintMetadata plugin is optional for explicitly requested
-  hover metadata ([delivery standards](blueprint-delivery-standards.md#5-chinese-explanations-for-functions-variables-and-modules)). Keep project/API
-  identifiers stable; do not rename existing references just to translate them.
+  (purpose, inputs, outputs, side effects, caller). Variable categories are
+  written with `BlueprintTools.set_variable_category` and read with
+  `get_variable_category`. Details-panel function descriptions, variable
+  tooltips and function categories had no verified stock write route in the
+  audited 5.8.4 build; recheck live tools after upgrades. Default to comment
+  frames, supported categories and a handoff description table. The bundled
+  MCPBlueprintMetadata plugin is optional for explicitly requested hover
+  metadata
+  ([delivery standards](blueprint-delivery-standards.md#5-chinese-explanations-for-functions-variables-and-modules)).
+  Keep project/API identifiers stable; do not rename existing references just to
+  translate them.
 - Keep frame titles on one line (about 40 characters) and the explanation in the
   frame's details text; frames must not overlap or share members. A long wrapped
   title is how two frame headers end up drawn on top of each other.
@@ -293,11 +338,12 @@ ID, and the detailed purpose/entry/timing explanation. Verify all text and frame
 membership before saving. This is annotation support, not general node-property
 write coverage.
 
-Comment frames therefore depend on Python Remote Execution being enabled in the project.
-Check it before promising frames (`python_remote.py nodes` lists the editor); when it is off,
-say so, deliver names, categories and the description table, and leave frames for when the
-user enables it. `blueprint_lint.py` then reports `annotations_unchecked` instead of failing;
-`--no-frames` skips the frame read on purpose and keeps the category check.
+Comment frames therefore depend on Python Remote Execution being enabled in the
+project. Check it before promising frames (`python_remote.py nodes` lists the
+editor); when it is off, say so, deliver names, categories and the description
+table, and leave frames for when the user enables it. `blueprint_lint.py` then
+reports `annotations_unchecked` instead of failing; `--no-frames` skips the
+frame read on purpose and keeps the category check.
 
 Read-only inspections should report existing annotations and gaps without
 adding comments, saving or clearing dirty flags. `scripts/blueprint_lint.py`
@@ -334,21 +380,25 @@ of that capture, not a fresh runtime observation.
 
 ### The graph DSL needs an English editor
 
-`write_graph_dsl(graph, code)` builds a whole event or function body from one script and
-compiles it, which would replace dozens of `create_node`/`connect_pins` calls. In UE 5.8.4 it
-only works when the editor language is English, for reading and for writing:
+`write_graph_dsl(graph, code)` builds a whole event or function body from one
+script and compiles it, which would replace dozens of
+`create_node`/`connect_pins` calls. In UE 5.8.4 it only works when the editor
+language is English, for reading and for writing:
 
 - **Write:** in a Chinese editor a function containing `(if ...)` failed with
-  `The node could not be created / Utilities|FlowControl|Branch does not exist`. The transpiler
-  emits English type ids for its own constructs (`if`, `for`, `switch`, operators, casts) while
-  the live catalog is localized (`工具|流程控制|分支`). The failed write left the graph with only
-  its entry node. Epic's documented examples (`Development|PrintString`,
+  `The node could not be created / Utilities|FlowControl|Branch does not exist`.
+  The transpiler emits English type ids for its own constructs (`if`, `for`,
+  `switch`, operators, casts) while the live catalog is localized
+  (`工具|流程控制|分支`). The failed write left the graph with only its entry
+  node. Epic's documented examples (`Development|PrintString`,
   `Variables|Default|GetMyVar`) do not exist under those names either.
-- **Read:** see below; the decompiler compares the execution pin type with the literal `Exec`.
+- **Read:** see below; the decompiler compares the execution pin type with the
+  literal `Exec`.
 
-Do not change the user's editor language to get the DSL. If a task has many graphs to author,
-tell the user that switching Editor Preferences > Region & Language to English would allow
-one-call graph authoring, and let them decide. Otherwise use the typed node tools.
+Do not change the user's editor language to get the DSL. If a task has many
+graphs to author, tell the user that switching Editor Preferences > Region &
+Language to English would allow one-call graph authoring, and let them decide.
+Otherwise use the typed node tools.
 
 In the tested Chinese editor, `read_graph_dsl` returned `""` for a `Move` function
 whose `find_nodes` result contained 9 nodes and an EventGraph containing 15 nodes.
@@ -431,16 +481,17 @@ programming-related families:
 - `AutomationTestToolset`: test discovery/execution.
 - `PluginToolset`, `LiveCodingToolset`: project plugin/build and C++ iteration.
 - `AIModuleToolset`, `StateTreeToolset`: AI and StateTree tooling.
-- `GameplayTagsToolset`, `GASToolsets`, `GameFeaturesToolset`: gameplay framework tooling.
+- `GameplayTagsToolset`, `GASToolsets`, `GameFeaturesToolset`: gameplay
+  framework tooling.
 - `SlateInspectorToolset`, `MVVMToolset`: editor UI inspection and UI binding tooling.
 - `DataRegistryToolset`, `PCGToolset`: data and procedural gameplay/editor workflows.
 
 These families were verified in installed source. A follow-up enabled and
 discovered AIModuleToolset and StateTreeToolset live; the remaining listed
-families were not enabled by this audit. UMG and animation tools can also live inside their owning
-official plugins: inspect those descriptors instead of assuming every toolset
-has a separate plugin with the same name. Do not enable `AllToolsets` merely to
-work around one missing dependency.
+families were not enabled by this audit. UMG and animation tools can also live
+inside their owning official plugins: inspect those descriptors instead of
+assuming every toolset has a separate plugin with the same name. Do not enable
+`AllToolsets` merely to work around one missing dependency.
 
 For other programmer features, start with the existing Blueprint architecture:
 input/actions and actor components, interfaces/dispatchers, data assets/tables,
