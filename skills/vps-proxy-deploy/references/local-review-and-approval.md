@@ -52,15 +52,15 @@
 
 ## 本用户当前选择的迁移边界
 
-以下来自截至 2026-11-17 的明确选择，后续指令可覆盖；它们是本用户偏好，不是所有服务器的通用强制配置，也不代替本机修改审批。
+以下来自截至 2026-11-17 的明确选择，Claude Desktop 一项按 2026-11-20 的本机部署更新；后续指令可覆盖；它们是本用户偏好，不是所有服务器的通用强制配置，也不代替本机修改审批。
 
 - 优先用户提供的 VPS。已允许同出口 HY2、AnyTLS 与重新启用 REALITY；不使用微软 SNI。其他候选目标逐台核验，不固定照抄某品牌域名。
 - 按授权启用 TCP BBR；正常校验证书，不用 `skip-cert-verify`，不虚填带宽。关闭公网 IPv6 时保留本机回环并检查业务依赖。
 - 保留现有明确国内 DIRECT 名单，删除国内域名/IP 兜底；不恢复整 Chrome 按进程全量代理，不为检测站增加特殊直连/代理规则。
 - 保护组不可回退 DIRECT；必须保留代理核心到 VPS 的必要 UDP。核心退出时部分国内网页也不可用，是需要先说明的可用性代价。
 - WebRTC 当前选择为“暂不改，先了解利弊”。不要自动把它禁用或改成 `disable_non_proxied_udp`。
-- 不打开、登录或请求 Claude/Anthropic 服务，不运行 Claude Code，包括 `--version`。用受控 HTTPS、STUN、DNS 和 DataChannel 测网络层，不能冒充真实 Claude 会话验收。
-- “核心完全退出后仍可用的国内白名单备用服务”已暂停，不自动部署。
+- Windows Claude Desktop 使用原应用图标，经 ClaudeNetworkGuard 的 `egressProxyUrl` 和 FlClash `Claude-AI` 组出网。打开 Claude 做冷启动和连接取证需当次授权；未获授权时用受控 HTTPS、STUN、DNS 和 DataChannel 测网络层，不能冒充真实 Claude 会话验收。Claude Code、Cowork 虚拟机、WSL 和远程 SSH 按各自路径单独验证。[Claude Desktop 与 FlClash](claude-network.md)
+- “核心完全退出后仍可用的国内白名单备用服务”已暂停，不自动部署。FlClash 异常退出时，监测只重新打开原版 FlClash。
 
 ## 可审阅修改清单
 

@@ -1,6 +1,6 @@
 ---
 name: vps-proxy-deploy
-description: "搭建、维护和排查用户自有 VPS 代理及 Clash Verge/Mihomo 订阅，包括协议版本与 BBR 核验、REALITY 启停、跨网可达性、REALITY/XHTTP 传输选型、HTTPS 订阅、DNS、国内服务白名单分流、Claude 固定线路与故障拒绝直连、WebRTC/CLI 出口保护、代理故障拒绝直连和本机回环排障。适用于测路线、测线路、检查我的 IP、查出口是否家宽或查询欺诈分，按需核对实际路径、运营商、多库信誉和浏览器的 DNS、WebRTC 与时区。检测按只读方式执行，不用于代理购买推荐或网站风控规避。"
+description: "搭建、维护和排查用户自有 VPS 代理及 Clash Verge/Mihomo 订阅，包括协议版本与 BBR 核验、REALITY 启停、跨网可达性、REALITY/XHTTP 传输选型、HTTPS 订阅、DNS、国内服务白名单分流、Claude 固定线路与故障拒绝直连、Windows Claude Desktop 经 FlClash 专用出口、WebRTC/CLI 出口保护、代理故障拒绝直连和本机回环排障。适用于测路线、测线路、检查我的 IP、查出口是否家宽或查询欺诈分，按需核对实际路径、运营商、多库信誉和浏览器的 DNS、WebRTC 与时区。检测按只读方式执行，不用于代理购买推荐或网站风控规避。"
 ---
 
 # VPS 自用节点搭建与排障
@@ -14,6 +14,7 @@ description: "搭建、维护和排查用户自有 VPS 代理及 Clash Verge/Mih
 - 新搭建只补齐真正缺失的信息：服务器地址、SSH 端口/用户和密钥文件、客户端、域名可用性；需要流量展示时再确认额度单位、计费方向、重置日/时区。询问期间继续不依赖答案的检查。
 - 不把旧案例的 IP、密钥、订阅地址、网卡索引、服务 PID、SNI、端口和配额当成新任务参数。不从示例创造真实凭据。
 - 将任务私密配置留在该项目受限目录；技能自身只保留方法和脱敏案例。
+- 排查 Windows Claude Desktop 出口故障时，保留 FlClash 当前订阅和 `Claude-AI` 所选节点，报告后由用户明确指定再切换。[节点故障处理](references/claude-network.md#节点故障时保留当前订阅)
 
 ## 服务器优先，本机分阶段处理
 
@@ -21,7 +22,7 @@ description: "搭建、维护和排查用户自有 VPS 代理及 Clash Verge/Mih
 
 隔离客户端测试可使用独立目录、仅回环监听、关闭 TUN 的临时核心，不更换正式订阅或系统代理。为测 VPS 所需的最小接口/路由发现可以提前只读进行；本机全面加固放在 VPS 验收之后。导入/切换正式订阅、修改 GUI/脚本、浏览器、防火墙、IPv6、环境变量及维护任务均属于本机变更；停核、断网和真实业务测试还需落在用户明确授权的测试范围内。
 
-先把 VPS 和可审阅的本机建议做完整，再等待决定。本机未获授权或尚有未测项时分别交付状态，不以“部署完成”为由擅自改本机，也不把本机待授权写成服务器部署失败。当前用户“不打开/运行 Claude”和“WebRTC 暂不改”等选择见上述参考，后续明确指令优先。
+先把 VPS 和可审阅的本机建议做完整，再等待决定。本机未获授权或尚有未测项时分别交付状态，不以“部署完成”为由擅自改本机，也不把本机待授权写成服务器部署失败。当前用户的 Claude Desktop 部署和“WebRTC 暂不改”等选择见上述参考，后续明确指令优先。
 
 ## 按任务读取
 
@@ -40,6 +41,7 @@ description: "搭建、维护和排查用户自有 VPS 代理及 Clash Verge/Mih
 | 开启/关闭 BBR、比较国内延迟与速率、YABS | [BBR 与性能对比](references/performance.md) |
 | 指定软件、局域网/NAS、国内服务直连、持久分流 | [客户端分流](references/routing.md) |
 | 明确直连白名单、WebRTC/CLI 出口保护、UDP 回退与物理网卡阻断 | [流量防泄漏](references/traffic-privacy.md) |
+| Windows Claude Desktop 经 FlClash `Claude-AI` 出网、换订阅、节点故障、ClaudeNetworkGuard 监测与回滚 | [Claude Desktop 与 FlClash](references/claude-network.md) |
 | 用户要求代理失效、TUN 关闭、断网与恢复的严格实测 | [故障测试](references/failure-testing.md) |
 | localhost、127.0.0.1、::1、UE/Zen 本机连接异常 | [本机回环排障](references/loopback.md) |
 | VPS 测完后的本机盘点、改动清单与批准范围 | [本机检查与授权](references/local-review-and-approval.md) |
